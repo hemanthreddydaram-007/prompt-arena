@@ -14,7 +14,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "PromptArena — Prompt Engineering & Red-Teaming Studio",
-  description: "Audit, preserve, rewrite, and live-battle LLM system prompts with Google Gemini.",
+  description:
+    "Audit, preserve, rewrite, and live-battle LLM system prompts with Google Gemini.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -27,4 +28,3 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     </html>
   );
 }
-

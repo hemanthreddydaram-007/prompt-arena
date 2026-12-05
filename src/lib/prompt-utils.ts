@@ -174,12 +174,13 @@ export interface RunRecord {
 export const MAX_PROMPT_LENGTH = 8000;
 export const MIN_PROMPT_LENGTH = 5;
 
-export const GEMINI_INPUT_RATES_PER_1M: Record<string, { label: string; rate: number }> = {
-  "gemini-3.6-flash": { label: "Gemini 3.6 Flash", rate: 0.75 },
-  "gemini-3.8-flash": { label: "Gemini 3.8 Flash", rate: 0.75 },
-  "gemini-4-hydrogen": { label: "Gemini 4 Hydrogen", rate: 1.5 },
-  "gemini-3.1-flash-lite": { label: "Gemini 3.1 Flash-Lite", rate: 0.25 },
-};
+export const GEMINI_INPUT_RATES_PER_1M: Record<string, { label: string; rate: number }> =
+  {
+    "gemini-3.6-flash": { label: "Gemini 3.6 Flash", rate: 0.75 },
+    "gemini-3.8-flash": { label: "Gemini 3.8 Flash", rate: 0.75 },
+    "gemini-4-hydrogen": { label: "Gemini 4 Hydrogen", rate: 1.5 },
+    "gemini-3.1-flash-lite": { label: "Gemini 3.1 Flash-Lite", rate: 0.25 },
+  };
 
 export const SAMPLES = [
   {
@@ -194,8 +195,7 @@ export const SAMPLES = [
   },
   {
     name: "Code Reviewer",
-    prompt:
-      "Check my code for bugs and make it better. Explain what you changed.",
+    prompt: "Check my code for bugs and make it better. Explain what you changed.",
   },
 ] as const;
 
@@ -216,14 +216,9 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function neutralizeDelimiterTags(
-  text: string,
-  tags: readonly string[]
-): string {
+export function neutralizeDelimiterTags(text: string, tags: readonly string[]): string {
   if (!text || tags.length === 0) return text;
-  const escapedTags = tags
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
+  const escapedTags = tags.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const pattern = new RegExp(`<(\\/?\\s*(?:${escapedTags})\\b[^>]*)>`, "gi");
   return text.replace(pattern, "&lt;$1&gt;");
 }
@@ -290,9 +285,11 @@ export function normalizeTarget(input: unknown): TargetEnvironment {
   return "auto";
 }
 
-export function validatePromptInput(
-  input: unknown
-): { valid: boolean; error?: string; cleaned?: string } {
+export function validatePromptInput(input: unknown): {
+  valid: boolean;
+  error?: string;
+  cleaned?: string;
+} {
   if (typeof input !== "string") {
     return { valid: false, error: "Prompt must be a valid string." };
   }
@@ -364,9 +361,8 @@ export function lintPrompt(text: string): LintReport {
 
   // 2. Contradictory directives
   const wantsBrief = /\b(brief|concise|short|one sentence|1-sentence)\b/i.test(cleaned);
-  const wantsExhaustive = /\b(comprehensive|exhaustive|in-depth|thoroughly detailed)\b/i.test(
-    cleaned
-  );
+  const wantsExhaustive =
+    /\b(comprehensive|exhaustive|in-depth|thoroughly detailed)\b/i.test(cleaned);
   if (wantsBrief && wantsExhaustive) {
     issues.push({
       id: "CONFLICTING_LENGTH",
@@ -419,7 +415,8 @@ export function lintPrompt(text: string): LintReport {
       id: "MISSING_FORMAT",
       severity: "warning",
       title: "No output format specified",
-      detail: "Specify exact sections, schema, or structure so responses stay predictable.",
+      detail:
+        "Specify exact sections, schema, or structure so responses stay predictable.",
       penalty: 14,
     });
   }
@@ -646,8 +643,7 @@ export function evaluateRewriteIntegrity(
     flags.push({
       severity: "error",
       code: "LOST_CONTENT",
-      message:
-        "Self-check flagged potential lost requirements from the original prompt.",
+      message: "Self-check flagged potential lost requirements from the original prompt.",
     });
   }
 
@@ -694,8 +690,7 @@ export function evaluateRewriteIntegrity(
   }
 
   const origCount = architect.requirementsOriginal?.length ?? 0;
-  const accountedCount =
-    (architect.requirementsPreserved?.length ?? 0) + dropped.length;
+  const accountedCount = (architect.requirementsPreserved?.length ?? 0) + dropped.length;
   if (origCount > 0 && accountedCount < origCount) {
     flags.push({
       severity: "warning",
@@ -944,5 +939,3 @@ export function buildHighlightedSegments(
 
   return segments;
 }
-
-

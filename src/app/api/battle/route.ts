@@ -71,8 +71,7 @@ async function runIsolatedPrompt(
       );
       const finishReason = res.candidates?.[0]?.finishReason;
       const truncated = finishReason === "MAX_TOKENS";
-      const rawText =
-        res.text?.trim() || "[Empty response — model returned no text]";
+      const rawText = res.text?.trim() || "[Empty response — model returned no text]";
       const text =
         truncated && !rawText.startsWith("[Empty response")
           ? `${rawText}\n\n[Truncated — hit 2,048 maxOutputTokens limit]`
@@ -219,14 +218,14 @@ export async function POST(req: Request) {
 
   const origCheck = validatePromptInput(body.originalPrompt);
   const optCheck = validatePromptInput(body.optimizedPrompt);
-  if (
-    !origCheck.valid ||
-    !origCheck.cleaned ||
-    !optCheck.valid ||
-    !optCheck.cleaned
-  ) {
+  if (!origCheck.valid || !origCheck.cleaned || !optCheck.valid || !optCheck.cleaned) {
     return NextResponse.json(
-      { error: origCheck.error || optCheck.error || "Both originalPrompt and optimizedPrompt must be valid strings." },
+      {
+        error:
+          origCheck.error ||
+          optCheck.error ||
+          "Both originalPrompt and optimizedPrompt must be valid strings.",
+      },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
@@ -272,17 +271,9 @@ export async function POST(req: Request) {
 
     // Symmetric deterministic-only fallback if both judge models fail (never bias v2 over v1)
     const originalPassed =
-      origDetFlags.length > 0
-        ? false
-        : judged
-        ? Boolean(judged.originalPassed)
-        : true;
+      origDetFlags.length > 0 ? false : judged ? Boolean(judged.originalPassed) : true;
     const optimizedPassed =
-      optDetFlags.length > 0
-        ? false
-        : judged
-        ? Boolean(judged.optimizedPassed)
-        : true;
+      optDetFlags.length > 0 ? false : judged ? Boolean(judged.optimizedPassed) : true;
 
     const item: BattleResultItem = {
       attackType,

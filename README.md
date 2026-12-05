@@ -3,6 +3,7 @@
 Built for **PromptWars x UDTech India 2026**.
 
 ## The Problem
+
 General-purpose chat assistants rewrite prompts blind: they score inconsistently, hallucinate critiques, compress away hard constraints, forget past tests, and never execute attacks for real.
 
 **PromptArena** pairs deterministic software verification with the **Google GenAI SDK (`@google/genai`)** inside a 3-column dark IDE workspace:
@@ -14,6 +15,7 @@ General-purpose chat assistants rewrite prompts blind: they score inconsistently
 5. **Production PromptOps Export:** One-click downloadable **`promptfooconfig.yaml`** CI suite and copy-ready **`@google/genai`** SDK code.
 
 ## Tech Stack
+
 - **Framework:** Next.js 16 (App Router) & React 19
 - **Language:** TypeScript
 - **Styling:** Tailwind CSS v4
@@ -21,13 +23,15 @@ General-purpose chat assistants rewrite prompts blind: they score inconsistently
 - **Hosting:** Vercel (`maxDuration = 60`)
 
 ## 3-Stage Architecture & Security
+
 - **Stage 1 & 2 (`POST /api/analyze`):** Single structured JSON-Schema call (`maxDuration = 60`, 54s overall deadline with shrinking per-attempt timeouts up to 22s) producing the 6-metric rubric audit, preservation-first rewrite, and 3 targeted stress tests, followed by deterministic server-side highlight verification, static linting, hard-anchor retention scanning, and cost calculation.
 - **Stage 3 (`POST /api/battle`):** Executes isolated `v1` vs. `v2` runs in parallel via `Promise.all` (16s per-call cap within a 54s overall deadline), runs deterministic hijack/leak detection, and evaluates both outputs via a blinded, order-randomized judge.
 - **Security:** Plain-object JSON validation, strict input bounds (5–8,000 chars), XML delimiter wrapping (`<user_prompt>`, `<live_battle_failures>`, `<battle_transcript>`, `<attack_type>`, `<attack_input>`) with literal closing/opening tag neutralization, untrusted-data system instructions, per-IP in-memory rate limiting with `Retry-After` headers, generic client errors, and `Cache-Control: no-store` on all responses.
 - **Testing & Accessibility:** Pure verification logic isolated in `src/lib/prompt-utils.ts` with automated Node unit tests (`src/lib/prompt-utils.test.mjs`), semantic ARIA roles (`tablist`/`tab`/`tabpanel`, `dialog` with focus management, `alert`, `aria-live="polite"`), >= 4.5:1 dark-theme text contrast, visible focus rings, and keyboard-focusable / Escape-dismissible tooltips.
 
 ## Local Setup & Testing
-~~~bash
+
+```bash
 npm install
 cp .env.example .env.local
 # Set GEMINI_API_KEY in .env.local
@@ -35,12 +39,14 @@ npm run dev
 npm test
 npm run lint
 npm run build
-~~~
+```
 
 ## Live Demo
+
 https://prompt-arena-amber.vercel.app
 
 ## Known Limitations
+
 - **In-memory rate limiting:** Per-IP rate limits (`15/min` on `/api/analyze`, `24/min` on `/api/battle`) are stored in process memory and are best-effort across cold starts or multiple serverless instances on Vercel.
 - **Sequential single-attack streaming:** `/api/battle` executes one attack per HTTP POST sequentially from the client (`Attack 1/N...`) rather than server-sent events, keeping each serverless invocation well under `maxDuration = 60`.
 - **Approximate token & cost estimates:** Word-based token estimates (`words * 1.4`) and input cost figures per 1,000 calls are estimates based on configured per-1M input rates and exclude output token charges.

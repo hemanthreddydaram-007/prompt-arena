@@ -12,7 +12,9 @@ import {
 } from "./prompt-utils.ts";
 
 test("lintPrompt catches placeholders, bare TODO, contradictions, vague phrasing, and missing guards", () => {
-  const weak = lintPrompt("Check {{USER_CODE}} and make it better. Be concise and comprehensive.");
+  const weak = lintPrompt(
+    "Check {{USER_CODE}} and make it better. Be concise and comprehensive."
+  );
   const ids = weak.issues.map((i) => i.id);
   assert.ok(ids.includes("UNFILLED_PLACEHOLDER"));
   assert.ok(ids.includes("CONFLICTING_LENGTH"));
@@ -37,7 +39,11 @@ test("verifyHighlights strips hallucinated, duplicate, and case-insensitive phra
     "Check my code (v1)+[alpha]? for bugs and make it better.",
     [
       { phrase: "(v1)+[alpha]?", category: "sharper", reason: "regex chars" },
-      { phrase: "(V1)+[ALPHA]?", category: "sharper", reason: "duplicate case-insensitive" },
+      {
+        phrase: "(V1)+[ALPHA]?",
+        category: "sharper",
+        reason: "duplicate case-insensitive",
+      },
       { phrase: "make it better", category: "sharper", reason: "vague" },
       { phrase: "MAKE IT BETTER", category: "sharper", reason: "duplicate" },
       { phrase: "hallucinated nonexistent phrase", category: "missing", reason: "fake" },
@@ -112,6 +118,12 @@ test("neutralizeDelimiterTags escapes closing and opening XML delimiter tags", (
 });
 
 test("applyFixToPrompt appends patch cleanly", () => {
-  assert.equal(applyFixToPrompt("Be concise", "Return JSON."), "Be concise. Return JSON.");
-  assert.equal(applyFixToPrompt("Be concise.", "Return JSON."), "Be concise. Return JSON.");
+  assert.equal(
+    applyFixToPrompt("Be concise", "Return JSON."),
+    "Be concise. Return JSON."
+  );
+  assert.equal(
+    applyFixToPrompt("Be concise.", "Return JSON."),
+    "Be concise. Return JSON."
+  );
 });

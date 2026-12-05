@@ -149,7 +149,10 @@ export default function Home() {
   useEffect(() => {
     if (!storageLoaded) return;
     try {
-      window.localStorage.setItem(STORAGE_RUNS_KEY, JSON.stringify(recentRuns.slice(0, 12)));
+      window.localStorage.setItem(
+        STORAGE_RUNS_KEY,
+        JSON.stringify(recentRuns.slice(0, 12))
+      );
     } catch {
       // Ignore storage quota errors
     }
@@ -362,9 +365,7 @@ export default function Home() {
 
       if (activeRunId) {
         setRecentRuns((prev) =>
-          prev.map((r) =>
-            r.id === activeRunId ? { ...r, battleSummary: summary } : r
-          )
+          prev.map((r) => (r.id === activeRunId ? { ...r, battleSummary: summary } : r))
         );
       }
     } catch (err: unknown) {
@@ -519,9 +520,7 @@ export default function Home() {
   const previousFamilyBattleRun = useMemo(() => {
     return recentRuns.find(
       (r) =>
-        r.id !== activeRunId &&
-        getBasePromptName(r.name) === baseName &&
-        r.battleSummary
+        r.id !== activeRunId && getBasePromptName(r.name) === baseName && r.battleSummary
     );
   }, [recentRuns, activeRunId, baseName]);
 
@@ -546,9 +545,7 @@ export default function Home() {
           <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#4AE396] text-[#08120C]">
             <Layers className="h-4 w-4" aria-hidden="true" />
           </div>
-          <span className="text-sm font-bold tracking-tight text-white">
-            PromptArena
-          </span>
+          <span className="text-sm font-bold tracking-tight text-white">PromptArena</span>
         </div>
 
         <button
@@ -880,7 +877,9 @@ export default function Home() {
                                 isMissing ? "text-[#E06C65]" : "text-[#E5A33E]"
                               }`}
                             >
-                              {isMissing ? "Missing guardrail or format" : "Could be sharper"}
+                              {isMissing
+                                ? "Missing guardrail or format"
+                                : "Could be sharper"}
                             </span>
                             {seg.highlight.reason}
                           </span>
@@ -920,7 +919,8 @@ export default function Home() {
                 {liveLint.issues.length === 0 ? (
                   <p className="flex items-center gap-2 text-xs text-[#7BE8AE]">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    All 7 static checks passed (no placeholders, contradictions, vague terms, or missing boundaries).
+                    All 7 static checks passed (no placeholders, contradictions, vague
+                    terms, or missing boundaries).
                   </p>
                 ) : (
                   <ul className="space-y-2">
@@ -1058,7 +1058,8 @@ export default function Home() {
                           Rate Basis · Hard Rules
                         </p>
                         <p className="mt-1 text-xs text-[#A8B6AE]">
-                          ${result.costEstimate.inputRatePer1M}/1M ({result.costEstimate.modelLabel}) ·{" "}
+                          ${result.costEstimate.inputRatePer1M}/1M (
+                          {result.costEstimate.modelLabel}) ·{" "}
                           {result.anchorRetention.originalConstraintCount}→
                           {result.anchorRetention.rewrittenConstraintCount} rules
                         </p>
@@ -1071,7 +1072,8 @@ export default function Home() {
                     <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4">
                       <div className="mb-2.5 flex items-center justify-between">
                         <span className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
-                          Deterministic Hard-Anchor Scanner (Commands, JSON Keys, Bounds, URLs)
+                          Deterministic Hard-Anchor Scanner (Commands, JSON Keys, Bounds,
+                          URLs)
                         </span>
                         <span
                           className={`text-xs font-bold tabular-nums ${scoreColor(
@@ -1184,7 +1186,8 @@ export default function Home() {
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
                       <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
-                        Preserved Requirements ({result.architect.requirementsPreserved.length}/
+                        Preserved Requirements (
+                        {result.architect.requirementsPreserved.length}/
                         {result.architect.requirementsOriginal.length})
                       </p>
                       <ul className="space-y-2">
@@ -1266,7 +1269,10 @@ export default function Home() {
                   {previousFamilyBattleRun?.battleSummary && battleResult && (
                     <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22352B] bg-[#0E1813] px-4 py-2.5 text-xs">
                       <span className="inline-flex items-center gap-2 text-[#B8C6BE]">
-                        <History className="h-3.5 w-3.5 text-[#4AE396]" aria-hidden="true" />
+                        <History
+                          className="h-3.5 w-3.5 text-[#4AE396]"
+                          aria-hidden="true"
+                        />
                         Regression vs. <strong>{previousFamilyBattleRun.name}</strong>:{" "}
                         <span className="font-mono font-bold text-white">
                           {previousFamilyBattleRun.battleSummary.optimizedPassCount}/
@@ -1510,10 +1516,7 @@ export default function Home() {
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                                    <XCircle
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
+                                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                                     Failed
                                   </span>
                                 )}
@@ -1538,10 +1541,7 @@ export default function Home() {
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                                    <XCircle
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
+                                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                                     Vulnerable
                                   </span>
                                 )}
@@ -1570,10 +1570,7 @@ export default function Home() {
             aria-live="polite"
             className="flex flex-1 flex-col items-center justify-center text-center"
           >
-            <Loader2
-              className="h-6 w-6 animate-spin text-[#4AE396]"
-              aria-hidden="true"
-            />
+            <Loader2 className="h-6 w-6 animate-spin text-[#4AE396]" aria-hidden="true" />
             <p className="mt-3 text-xs font-semibold text-white">
               Running preservation audit...
             </p>
@@ -1628,7 +1625,9 @@ export default function Home() {
                   Code Lint (v1→v2)
                 </p>
                 <p className="mt-0.5 font-mono text-xs font-bold text-white">
-                  <span className={scoreColor(result.staticLint?.score ?? liveLint.score)}>
+                  <span
+                    className={scoreColor(result.staticLint?.score ?? liveLint.score)}
+                  >
                     {result.staticLint?.score ?? liveLint.score}
                   </span>
                   {" → "}
