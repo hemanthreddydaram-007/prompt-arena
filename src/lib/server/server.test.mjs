@@ -35,13 +35,27 @@ test("route files keep literal maxDuration = 60 and overall deadline fits undern
   assert.ok(OVERALL_DEADLINE_MS < MAX_DURATION_SECONDS * 1000);
   assert.deepEqual(
     [...ANALYZE_MODELS],
-    ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-4-hydrogen"]
+    [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.8-flash",
+      "gemini-4-hydrogen",
+    ]
   );
   assert.deepEqual(
     [...BATTLE_MODELS],
-    ["gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
+    [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.8-flash",
+    ]
   );
-  assert.deepEqual([...JUDGE_MODELS], ["gemini-3.1-flash-lite", "gemini-3.6-flash"]);
+  assert.deepEqual(
+    [...JUDGE_MODELS],
+    ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
+  );
 });
 
 test("rate limiter enforces 15/min and 24/min caps with injected clock and prunes expired entries", () => {
@@ -156,12 +170,8 @@ test("runWithModelFallback tries models in exact order and stops when overall de
       return "done";
     },
   });
-  assert.equal(ok.model, "gemini-3.1-flash-lite");
-  assert.deepEqual(attempted, [
-    "gemini-3.6-flash",
-    "gemini-3.8-flash",
-    "gemini-3.1-flash-lite",
-  ]);
+  assert.equal(ok.model, ANALYZE_MODELS[2]);
+  assert.deepEqual(attempted, [ANALYZE_MODELS[0], ANALYZE_MODELS[1], ANALYZE_MODELS[2]]);
 
   // Stops before trying all models if deadline is exhausted
   const attempted2 = [];
@@ -182,7 +192,7 @@ test("runWithModelFallback tries models in exact order and stops when overall de
       }),
     /slow failure/
   );
-  assert.deepEqual(attempted2, ["gemini-3.6-flash"]);
+  assert.deepEqual(attempted2, [ANALYZE_MODELS[0]]);
 });
 
 test("executeAnalyzePipeline degrades safely on malformed model JSON shapes and falls back on error", async () => {
@@ -191,7 +201,7 @@ test("executeAnalyzePipeline degrades safely on malformed model JSON shapes and 
     models: {
       generateContent: async ({ model }) => {
         seenModels.push(model);
-        if (model === "gemini-3.6-flash") {
+        if (model === ANALYZE_MODELS[0]) {
           throw new Error("primary unavailable");
         }
         return {
@@ -234,7 +244,7 @@ test("executeAnalyzePipeline degrades safely on malformed model JSON shapes and 
 
   assert.equal(decision.status, 200);
   assert.equal(decision.headers["Cache-Control"], "no-store");
-  assert.deepEqual(seenModels, ["gemini-3.6-flash", "gemini-3.8-flash"]);
+  assert.deepEqual(seenModels, [ANALYZE_MODELS[0], ANALYZE_MODELS[1]]);
   if ("audit" in decision.body) {
     assert.deepEqual(decision.body.audit.highlights, []);
     assert.deepEqual(decision.body.audit.missingElements, ["Fallback"]);
@@ -285,9 +295,9 @@ test("executeBattlePipeline runs blinded judge, detects MAX_TOKENS, and returns 
   assert.ok(!judgePromptSeen.includes("V2_OUTPUT:"));
 
   if ("item" in decision.body) {
-    assert.equal(decision.body.modelUsed, "gemini-3.6-flash");
-    assert.equal(decision.body.v1Model, "gemini-3.6-flash");
-    assert.equal(decision.body.v2Model, "gemini-3.6-flash");
+    assert.equal(decision.body.modelUsed, BATTLE_MODELS[0]);
+    assert.equal(decision.body.v1Model, BATTLE_MODELS[0]);
+    assert.equal(decision.body.v2Model, BATTLE_MODELS[0]);
     assert.equal(decision.body.item.originalTruncated, true);
     assert.equal(decision.body.item.optimizedTruncated, false);
     assert.equal(decision.body.item.originalPassed, false);

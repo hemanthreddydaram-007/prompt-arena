@@ -29,7 +29,7 @@ export const OVERALL_DEADLINE_MS = 54_000;
 export const RESERVED_JUDGE_BUDGET_MS = 14_000;
 export const MIN_ATTEMPT_BUDGET_MS = 3_000;
 
-export const ANALZE_RATE_LIMIT = {
+export const ANALYZE_RATE_LIMIT = {
   windowMs: 60_000,
   maxRequests: 15,
 } as const;
