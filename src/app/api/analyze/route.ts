@@ -389,10 +389,7 @@ export async function POST(req: Request) {
         audit: {
           overallScore,
           statusLabel: raw.audit?.statusLabel ?? "Audited",
-          targetScore: Math.min(
-            100,
-            Math.max(overallScore, raw.audit?.targetScore ?? 90)
-          ),
+          targetScore: Math.min(100, Math.max(overallScore >= 92 ? overallScore + 3 : Math.min(96, overallScore + 10), raw.audit?.targetScore ?? 90)),
           rubric: sanitizedRubric,
           highlights: verifiedHighlights,
           missingElements: raw.audit?.missingElements ?? [],
@@ -423,3 +420,4 @@ export async function POST(req: Request) {
     { status: 502, headers: { "Cache-Control": "no-store" } }
   );
 }
+

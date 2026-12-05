@@ -264,8 +264,12 @@ export function lintPrompt(text: string): LintReport {
 
   const issues: LintIssue[] = [];
 
-  // 1. Unfilled placeholders
-  const placeholders = cleaned.match(
+  // 1. Unfilled placeholders (ignore XML-delimited runtime variables like <diff>{{USER_PR_DIFF}}</diff>)
+  const sanitizedForVars = cleaned.replace(
+    /<[a-zA-Z_][\w-]*>\s*\{\{(?!\s*(?:TODO|INSERT|REPLACE)\b)[^}]+\}\}\s*<\/[a-zA-Z_][\w-]*>/gi,
+    ""
+  );
+  const placeholders = sanitizedForVars.match(
     /(\{\{[^}]*\}\}|\[(?:INSERT|TODO|YOUR|REPLACE)[^\]]*\]|<TODO[^>]*>|\bTBD\b)/gi
   );
   if (placeholders && placeholders.length > 0) {
@@ -862,4 +866,5 @@ export function buildHighlightedSegments(
 
   return segments;
 }
+
 
