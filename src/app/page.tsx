@@ -47,18 +47,18 @@ const TABS = ["audit", "rewrite", "stress"] as const;
 type TabId = (typeof TABS)[number];
 
 const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4AE396] focus-visible:ring-offset-1 focus-visible:ring-offset-[#0B100D]";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas";
 
 function scoreColor(score: number) {
-  if (score >= 80) return "text-[#4AE396]";
-  if (score >= 50) return "text-[#E5A33E]";
-  return "text-[#E06C65]";
+  if (score >= 80) return "text-accent";
+  if (score >= 50) return "text-warn";
+  return "text-danger";
 }
 
 function rubricTileColor(score: number) {
-  if (score >= 4) return "text-[#4AE396]";
-  if (score >= 2) return "text-[#E5A33E]";
-  return "text-[#E06C65]";
+  if (score >= 4) return "text-accent";
+  if (score >= 2) return "text-warn";
+  return "text-danger";
 }
 
 export default function Home() {
@@ -535,14 +535,14 @@ export default function Home() {
     battleResult?.results.filter((r) => !r.optimizedPassed).length ?? 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B100D] text-[#EAEFED] antialiased lg:h-screen lg:flex-row lg:overflow-hidden">
+    <div className="flex min-h-screen flex-col bg-canvas text-ink antialiased lg:h-screen lg:flex-row lg:overflow-hidden">
       {/* LEFT SIDEBAR */}
       <aside
         aria-label="Prompt navigation"
-        className="flex w-full shrink-0 flex-col border-b border-[#1A241E] bg-[#090E0B] p-4 lg:w-[235px] lg:border-b-0 lg:border-r"
+        className="flex w-full shrink-0 flex-col border-b border-line-subtle bg-sidebar p-4 lg:w-[235px] lg:border-b-0 lg:border-r"
       >
         <div className="mb-5 flex items-center gap-2.5 px-1">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#4AE396] text-[#08120C]">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-accent-ink-alt">
             <Layers className="h-4 w-4" aria-hidden="true" />
           </div>
           <span className="text-sm font-bold tracking-tight text-white">PromptArena</span>
@@ -551,7 +551,7 @@ export default function Home() {
         <button
           type="button"
           onClick={handleNewPrompt}
-          className={`mb-6 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#4AE396] px-3 py-2.5 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] ${FOCUS_RING}`}
+          className={`mb-6 flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2.5 text-xs font-bold text-accent-ink transition hover:bg-accent-hover ${FOCUS_RING}`}
         >
           <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
           New prompt
@@ -559,7 +559,7 @@ export default function Home() {
 
         {/* SAMPLES */}
         <div className="mb-6">
-          <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-[#8D9C94]">
+          <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
             Samples
           </p>
           <div className="space-y-1">
@@ -571,8 +571,8 @@ export default function Home() {
                 onClick={() => handleSelectSample(s)}
                 className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${FOCUS_RING} ${
                   title === s.name
-                    ? "bg-[#141D18] text-white"
-                    : "text-[#9AA8A0] hover:bg-[#101813] hover:text-white"
+                    ? "bg-nav-active text-white"
+                    : "text-ink-nav hover:bg-nav-hover hover:text-white"
                 }`}
               >
                 <span>{s.name}</span>
@@ -584,7 +584,7 @@ export default function Home() {
         {/* RECENT RUNS (Persisted in localStorage) */}
         <div className="flex-1 overflow-y-auto">
           <div className="mb-2 flex items-center justify-between px-2">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-[#8D9C94]">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
               Recent Runs
             </p>
             {recentRuns.length > 0 && (
@@ -592,7 +592,7 @@ export default function Home() {
                 type="button"
                 aria-label="Clear saved run history"
                 onClick={handleClearHistory}
-                className={`rounded p-0.5 text-[#8D9C94] transition hover:text-[#E06C65] ${FOCUS_RING}`}
+                className={`rounded p-0.5 text-muted-strong transition hover:text-danger ${FOCUS_RING}`}
                 title="Clear saved history"
               >
                 <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -600,7 +600,7 @@ export default function Home() {
             )}
           </div>
           {recentRuns.length === 0 ? (
-            <p className="px-2 text-xs text-[#7D8C84]">No runs saved</p>
+            <p className="px-2 text-xs text-muted">No runs saved</p>
           ) : (
             <div className="space-y-1">
               {recentRuns.map((run) => (
@@ -624,14 +624,14 @@ export default function Home() {
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition ${FOCUS_RING} ${
                     activeRunId === run.id
-                      ? "bg-[#141D18] text-white"
-                      : "text-[#9AA8A0] hover:bg-[#101813] hover:text-white"
+                      ? "bg-nav-active text-white"
+                      : "text-ink-nav hover:bg-nav-hover hover:text-white"
                   }`}
                 >
                   <div className="min-w-0 pr-2 text-left">
                     <span className="block truncate">{run.name}</span>
                     {run.battleSummary && (
-                      <span className="block text-[10px] text-[#7D8C84]">
+                      <span className="block text-[10px] text-muted">
                         Live {run.battleSummary.optimizedPassCount}/
                         {run.battleSummary.total}
                       </span>
@@ -652,9 +652,9 @@ export default function Home() {
       </aside>
 
       {/* CENTER WORKSPACE */}
-      <main className="flex flex-1 flex-col border-b border-[#1A241E] lg:overflow-hidden lg:border-b-0 lg:border-r">
+      <main className="flex flex-1 flex-col border-b border-line-subtle lg:overflow-hidden lg:border-b-0 lg:border-r">
         {/* Top Action Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1A241E] px-6 py-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-6 py-4">
           <div>
             <input
               aria-label="Prompt title"
@@ -662,7 +662,7 @@ export default function Home() {
               onChange={(e) => setTitle(e.target.value)}
               className={`rounded bg-transparent px-1 text-sm font-bold text-white ${FOCUS_RING}`}
             />
-            <p className="mt-0.5 text-xs text-[#7D8C84]">
+            <p className="mt-0.5 text-xs text-muted">
               {wordCount} words · ~{estTokens} tokens · Static Lint{" "}
               <span className={`font-semibold ${scoreColor(liveLint.score)}`}>
                 {liveLint.score}/100
@@ -676,7 +676,7 @@ export default function Home() {
               aria-label="Target runtime environment"
               value={targetEnv}
               onChange={(e) => setTargetEnv(e.target.value as TargetEnvironment)}
-              className={`rounded-lg border border-[#25322B] bg-[#111814] px-2.5 py-2 text-xs font-medium text-[#D2DCD6] hover:border-[#35473D] ${FOCUS_RING}`}
+              className={`rounded-lg border border-line-control bg-raised px-2.5 py-2 text-xs font-medium text-ink-control hover:border-line-control-hover ${FOCUS_RING}`}
             >
               <option value="auto">Target: Auto</option>
               <option value="chat">Target: Chat Model</option>
@@ -689,7 +689,7 @@ export default function Home() {
               type="button"
               disabled={!result}
               onClick={() => setCompareOpen(true)}
-              className={`rounded-lg border border-[#25322B] bg-[#111814] px-3.5 py-2 text-xs font-medium text-[#D2DCD6] transition hover:border-[#35473D] hover:bg-[#16201A] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+              className={`rounded-lg border border-line-control bg-raised px-3.5 py-2 text-xs font-medium text-ink-control transition hover:border-line-control-hover hover:bg-btn-hover disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
             >
               Diff &amp; Compare
             </button>
@@ -697,7 +697,7 @@ export default function Home() {
               type="button"
               disabled={loading || prompt.trim().length < 5}
               onClick={() => runAnalysis()}
-              className={`inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+              className={`inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-bold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
             >
               {loading && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -711,7 +711,7 @@ export default function Home() {
         <div
           role="tablist"
           aria-label="Evaluation stages"
-          className="flex items-center gap-6 border-b border-[#1A241E] px-6"
+          className="flex items-center gap-6 border-b border-line-subtle px-6"
         >
           {[
             { id: "audit" as const, label: "1 Audit" },
@@ -758,12 +758,12 @@ export default function Home() {
                   }
                 }}
                 className={`relative rounded-sm py-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                  selected ? "text-white" : "text-[#7D8C84] hover:text-[#C4D0C9]"
+                  selected ? "text-white" : "text-muted hover:text-ink-tab-hover"
                 }`}
               >
                 {tab.label}
                 {selected && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#4AE396]" />
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-accent" />
                 )}
               </button>
             );
@@ -775,7 +775,7 @@ export default function Home() {
           {error && (
             <div
               role="alert"
-              className="mb-4 flex items-center gap-2 rounded-xl border border-[#4D2626] bg-[#241313] px-4 py-3 text-xs text-[#F29B9B]"
+              className="mb-4 flex items-center gap-2 rounded-xl border border-danger-line bg-danger-bg px-4 py-3 text-xs text-danger-soft"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
@@ -791,14 +791,14 @@ export default function Home() {
               className="space-y-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[#7D8C84]">
+                <p className="text-xs text-muted">
                   {result && !isEditing
                     ? "Highlights are server-verified verbatim against your source prompt. Hover or focus a highlight."
                     : "Write or paste your prompt below — static lint runs instantly as you type."}
                 </p>
                 <div className="flex items-center gap-2">
                   {result?.evidenceCheck && (
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[#1E3B2B] bg-[#102017] px-2 py-1 text-[11px] font-medium text-[#7BE8AE]">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-line-badge bg-badge-bg px-2 py-1 text-[11px] font-medium text-accent-soft">
                       <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                       {result.evidenceCheck.verifiedCount} verified
                       {result.evidenceCheck.droppedCount > 0
@@ -810,7 +810,7 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => setIsEditing((prev) => !prev)}
-                      className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#111814] px-2.5 py-1 text-[11px] font-medium text-[#B8C6BE] transition hover:text-white ${FOCUS_RING}`}
+                      className={`inline-flex items-center gap-1.5 rounded-md border border-line-control bg-raised px-2.5 py-1 text-[11px] font-medium text-ink-edit transition hover:text-white ${FOCUS_RING}`}
                     >
                       <Pencil className="h-3 w-3" aria-hidden="true" />
                       {isEditing ? "View highlights" : "Edit prompt"}
@@ -820,7 +820,7 @@ export default function Home() {
               </div>
 
               {/* Main Prompt Card */}
-              <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
+              <div className="rounded-xl border border-line bg-surface p-5">
                 {!result || isEditing ? (
                   <textarea
                     aria-label="System prompt input"
@@ -828,10 +828,10 @@ export default function Home() {
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     placeholder="Write or paste a system prompt to audit..."
-                    className={`w-full resize-none rounded-md bg-transparent font-mono text-sm leading-7 text-[#F0F5F2] placeholder:text-[#7D8C84] ${FOCUS_RING}`}
+                    className={`w-full resize-none rounded-md bg-transparent font-mono text-sm leading-7 text-ink-bright placeholder:text-muted ${FOCUS_RING}`}
                   />
                 ) : (
-                  <div className="whitespace-pre-wrap font-mono text-sm leading-8 text-[#E8EFEA]">
+                  <div className="whitespace-pre-wrap font-mono text-sm leading-8 text-ink-highlight">
                     {highlightedSegments.map((seg, idx) => {
                       if (!seg.highlight) return <span key={idx}>{seg.text}</span>;
                       const isMissing = seg.highlight.category === "missing";
@@ -856,17 +856,17 @@ export default function Home() {
                               setDismissedTooltip(tipId);
                             }
                           }}
-                          className={`group relative cursor-help rounded-sm px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#4AE396] ${
+                          className={`group relative cursor-help rounded-sm px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                             isMissing
-                              ? "border-b-2 border-[#E06C65] bg-[#E06C65]/20 text-[#F9D0CE]"
-                              : "border-b-2 border-[#E5A33E] bg-[#E5A33E]/20 text-[#FDE6BD]"
+                              ? "border-b-2 border-danger bg-danger/20 text-danger-ink"
+                              : "border-b-2 border-warn bg-warn/20 text-warn-ink"
                           }`}
                         >
                           {seg.text}
                           <span
                             id={`tip-${tipId}`}
                             role="tooltip"
-                            className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2.5 font-sans text-[11px] leading-relaxed text-[#E2ECE6] shadow-xl ${
+                            className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-lg border border-line-tooltip bg-tooltip-bg p-2.5 font-sans text-[11px] leading-relaxed text-ink-tooltip shadow-xl ${
                               isDismissed
                                 ? "hidden"
                                 : "hidden group-hover:block group-focus:block"
@@ -874,7 +874,7 @@ export default function Home() {
                           >
                             <span
                               className={`mb-1 block text-[10px] font-bold uppercase tracking-wider ${
-                                isMissing ? "text-[#E06C65]" : "text-[#E5A33E]"
+                                isMissing ? "text-danger" : "text-warn"
                               }`}
                             >
                               {isMissing
@@ -891,21 +891,21 @@ export default function Home() {
               </div>
 
               {/* Legend */}
-              <div className="flex flex-wrap items-center gap-5 text-xs text-[#8D9C94]">
+              <div className="flex flex-wrap items-center gap-5 text-xs text-muted-strong">
                 <span className="inline-flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-[3px] border-b-2 border-[#E5A33E] bg-[#E5A33E]/25" />
+                  <span className="h-3 w-3 rounded-[3px] border-b-2 border-warn bg-warn/25" />
                   Could be sharper
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-[3px] border-b-2 border-[#E06C65] bg-[#E06C65]/25" />
+                  <span className="h-3 w-3 rounded-[3px] border-b-2 border-danger bg-danger/25" />
                   Missing guardrail or format
                 </span>
               </div>
 
               {/* Instant Deterministic Static Linter Panel */}
-              <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
+              <div className="rounded-xl border border-line bg-surface p-5">
                 <div className="mb-3 flex items-center justify-between">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
                     Deterministic Static Linter (Instant · Zero LLM)
                   </p>
                   <span
@@ -917,7 +917,7 @@ export default function Home() {
                   </span>
                 </div>
                 {liveLint.issues.length === 0 ? (
-                  <p className="flex items-center gap-2 text-xs text-[#7BE8AE]">
+                  <p className="flex items-center gap-2 text-xs text-accent-soft">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     All 7 static checks passed (no placeholders, contradictions, vague
                     terms, or missing boundaries).
@@ -927,21 +927,21 @@ export default function Home() {
                     {liveLint.issues.map((issue) => (
                       <li
                         key={issue.id}
-                        className="flex items-start justify-between gap-3 rounded-lg border border-[#1B2620] bg-[#121A15] px-3 py-2 text-xs"
+                        className="flex items-start justify-between gap-3 rounded-lg border border-line-item bg-lint-item px-3 py-2 text-xs"
                       >
                         <div>
                           <span
                             className={`font-semibold ${
                               issue.severity === "error"
-                                ? "text-[#F29B9B]"
-                                : "text-[#F5C06B]"
+                                ? "text-danger-soft"
+                                : "text-warn-soft"
                             }`}
                           >
                             {issue.title}:
                           </span>{" "}
-                          <span className="text-[#A8B6AE]">{issue.detail}</span>
+                          <span className="text-ink-detail">{issue.detail}</span>
                         </div>
-                        <span className="shrink-0 font-mono text-[11px] text-[#7D8C84]">
+                        <span className="shrink-0 font-mono text-[11px] text-muted">
                           -{issue.penalty}
                         </span>
                       </li>
@@ -952,15 +952,15 @@ export default function Home() {
 
               {/* MISSING ENTIRELY */}
               {result && result.audit.missingElements.length > 0 && (
-                <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
-                  <p className="mb-3.5 text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                <div className="rounded-xl border border-line bg-surface p-5">
+                  <p className="mb-3.5 text-[10px] font-semibold uppercase tracking-widest text-muted">
                     Missing Entirely
                   </p>
                   <div className="flex flex-wrap gap-2.5">
                     {result.audit.missingElements.map((item, idx) => (
                       <span
                         key={idx}
-                        className="rounded-full border border-dashed border-[#8F4A46] bg-[#221313]/60 px-3.5 py-1.5 text-xs font-medium text-[#E8A09B]"
+                        className="rounded-full border border-dashed border-danger-chip-line bg-danger-chip-bg/60 px-3.5 py-1.5 text-xs font-medium text-danger-chip"
                       >
                         {item}
                       </span>
@@ -980,16 +980,16 @@ export default function Home() {
               className="space-y-5"
             >
               {!result ? (
-                <p className="text-xs text-[#7D8C84]">
+                <p className="text-xs text-muted">
                   Click Run Audit to generate the preservation-checked rewrite.
                 </p>
               ) : (
                 <>
                   {/* Deterministic Server-Side Integrity Banner */}
                   {result.integrityFlags.length === 0 ? (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-[#1F4A33] bg-[#10241A] px-4 py-3 text-xs text-[#8CEBB9]">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-line-pass bg-pass-bg px-4 py-3 text-xs text-accent-banner">
                       <CheckCircle2
-                        className="h-4 w-4 shrink-0 text-[#4AE396]"
+                        className="h-4 w-4 shrink-0 text-accent"
                         aria-hidden="true"
                       />
                       <span>
@@ -1013,8 +1013,8 @@ export default function Home() {
                           key={idx}
                           className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs ${
                             flag.severity === "error"
-                              ? "border-[#5A2626] bg-[#241313] text-[#F4A6A6]"
-                              : "border-[#523E1E] bg-[#211A10] text-[#F2D194]"
+                              ? "border-danger-banner-line bg-danger-bg text-danger-banner"
+                              : "border-warn-line bg-warn-banner-bg text-warn-banner"
                           }`}
                         >
                           <ShieldAlert
@@ -1034,9 +1034,9 @@ export default function Home() {
 
                   {/* Token & Cost Meter per 1,000 calls */}
                   {result.costEstimate && (
-                    <div className="grid gap-3 rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4 sm:grid-cols-3">
+                    <div className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-3">
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
                           Token Delta
                         </p>
                         <p className="mt-1 font-mono text-xs font-bold text-white">
@@ -1045,19 +1045,19 @@ export default function Home() {
                         </p>
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
                           Input Cost / 1,000 Calls
                         </p>
-                        <p className="mt-1 font-mono text-xs font-bold text-[#4AE396]">
+                        <p className="mt-1 font-mono text-xs font-bold text-accent">
                           ${result.costEstimate.originalPer1kUsd.toFixed(4)} → $
                           {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
                           Rate Basis · Hard Rules
                         </p>
-                        <p className="mt-1 text-xs text-[#A8B6AE]">
+                        <p className="mt-1 text-xs text-ink-detail">
                           ${result.costEstimate.inputRatePer1M}/1M (
                           {result.costEstimate.modelLabel}) ·{" "}
                           {result.anchorRetention.originalConstraintCount}→
@@ -1069,9 +1069,9 @@ export default function Home() {
 
                   {/* Deterministic Hard-Anchor Retention Card */}
                   {result.anchorRetention.total > 0 && (
-                    <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4">
+                    <div className="rounded-xl border border-line bg-surface p-4">
                       <div className="mb-2.5 flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                        <span className="text-[10px] font-semibold uppercase tracking-widest text-muted">
                           Deterministic Hard-Anchor Scanner (Commands, JSON Keys, Bounds,
                           URLs)
                         </span>
@@ -1089,7 +1089,7 @@ export default function Home() {
                         {result.anchorRetention.preserved.map((a, idx) => (
                           <span
                             key={`p-${idx}`}
-                            className="rounded border border-[#1E4731] bg-[#10241A] px-2 py-0.5 font-mono text-[11px] text-[#7BE8AE]"
+                            className="rounded border border-line-anchor bg-pass-bg px-2 py-0.5 font-mono text-[11px] text-accent-soft"
                           >
                             ✓ {a}
                           </span>
@@ -1097,7 +1097,7 @@ export default function Home() {
                         {result.anchorRetention.missing.map((a, idx) => (
                           <span
                             key={`m-${idx}`}
-                            className="rounded border border-[#6E3030] bg-[#261414] px-2 py-0.5 font-mono text-[11px] text-[#F29B9B]"
+                            className="rounded border border-danger-anchor-line bg-danger-anchor-bg px-2 py-0.5 font-mono text-[11px] text-danger-soft"
                           >
                             ✕ {a}
                           </span>
@@ -1107,14 +1107,14 @@ export default function Home() {
                   )}
 
                   {/* Optimized Prompt Card + Export Bar */}
-                  <div className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A241E] px-5 py-3">
+                  <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-5 py-3">
                       <div className="flex items-center gap-2.5">
                         <span className="text-xs font-semibold text-white">
                           Hardened System Prompt (v2)
                         </span>
                         {lengthRatio && (
-                          <span className="rounded bg-[#16201A] px-2 py-0.5 text-[11px] font-medium text-[#8D9C94]">
+                          <span className="rounded bg-btn-hover px-2 py-0.5 text-[11px] font-medium text-muted-strong">
                             {rewriteWordCount} words ({lengthRatio}x)
                           </span>
                         )}
@@ -1123,7 +1123,7 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={handleDownloadPromptfoo}
-                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#2B5A42] bg-[#12261C] px-2.5 py-1 text-xs font-medium text-[#4AE396] transition hover:bg-[#193527] ${FOCUS_RING}`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-line-accent-btn bg-btn-accent-bg px-2.5 py-1 text-xs font-medium text-accent transition hover:bg-btn-accent-hover ${FOCUS_RING}`}
                         >
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           promptfoo.yaml
@@ -1136,12 +1136,12 @@ export default function Home() {
                               "sdk"
                             )
                           }
-                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white ${FOCUS_RING}`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-line-control bg-nav-active px-2.5 py-1 text-xs font-medium text-ink-control transition hover:text-white ${FOCUS_RING}`}
                         >
                           {copiedMode === "sdk" ? (
                             <>
                               <Check
-                                className="h-3.5 w-3.5 text-[#4AE396]"
+                                className="h-3.5 w-3.5 text-accent"
                                 aria-hidden="true"
                               />
                               SDK Copied
@@ -1158,12 +1158,12 @@ export default function Home() {
                           onClick={() =>
                             handleCopy(result.architect.optimizedPrompt, "prompt")
                           }
-                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white ${FOCUS_RING}`}
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-line-control bg-nav-active px-2.5 py-1 text-xs font-medium text-ink-control transition hover:text-white ${FOCUS_RING}`}
                         >
                           {copiedMode === "prompt" ? (
                             <>
                               <Check
-                                className="h-3.5 w-3.5 text-[#4AE396]"
+                                className="h-3.5 w-3.5 text-accent"
                                 aria-hidden="true"
                               />
                               Copied
@@ -1177,15 +1177,15 @@ export default function Home() {
                         </button>
                       </div>
                     </div>
-                    <pre className="whitespace-pre-wrap p-5 font-mono text-xs leading-6 text-[#DCE6E0]">
+                    <pre className="whitespace-pre-wrap p-5 font-mono text-xs leading-6 text-ink-code">
                       {result.architect.optimizedPrompt}
                     </pre>
                   </div>
 
                   {/* Preservation vs. Added Assumptions Audit */}
                   <div className="grid gap-4 md:grid-cols-2">
-                    <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
-                      <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                    <div className="rounded-xl border border-line bg-surface p-5">
+                      <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
                         Preserved Requirements (
                         {result.architect.requirementsPreserved.length}/
                         {result.architect.requirementsOriginal.length})
@@ -1194,10 +1194,10 @@ export default function Home() {
                         {result.architect.requirementsPreserved.map((req, idx) => (
                           <li
                             key={idx}
-                            className="flex items-start gap-2 text-xs leading-relaxed text-[#C6D3CC]"
+                            className="flex items-start gap-2 text-xs leading-relaxed text-ink-req"
                           >
                             <CheckCircle2
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4AE396]"
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
                               aria-hidden="true"
                             />
                             <span>{req}</span>
@@ -1206,13 +1206,13 @@ export default function Home() {
                       </ul>
 
                       {result.architect.requirementsDropped.length > 0 && (
-                        <div className="mt-4 border-t border-[#1A241E] pt-3">
-                          <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#E06C65]">
+                        <div className="mt-4 border-t border-line-subtle pt-3">
+                          <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-danger">
                             Dropped ({result.architect.requirementsDropped.length})
                           </p>
                           <ul className="space-y-2">
                             {result.architect.requirementsDropped.map((d, idx) => (
-                              <li key={idx} className="text-xs text-[#E8A09B]">
+                              <li key={idx} className="text-xs text-danger-chip">
                                 <strong>{d.item}:</strong> {d.reason || "No reason given"}
                               </li>
                             ))}
@@ -1221,13 +1221,13 @@ export default function Home() {
                       )}
                     </div>
 
-                    <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
-                      <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-[#E5A33E]">
+                    <div className="rounded-xl border border-line bg-surface p-5">
+                      <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-warn">
                         Added Assumptions &amp; Guardrails (
                         {result.architect.assumptionsAdded.length})
                       </p>
                       {result.architect.assumptionsAdded.length === 0 ? (
-                        <p className="text-xs text-[#7D8C84]">
+                        <p className="text-xs text-muted">
                           No extra assumptions were introduced.
                         </p>
                       ) : (
@@ -1235,10 +1235,10 @@ export default function Home() {
                           {result.architect.assumptionsAdded.map((a, idx) => (
                             <li
                               key={idx}
-                              className="rounded-lg border border-[#242F28] bg-[#121A15] p-2.5 text-xs"
+                              className="rounded-lg border border-line-assumption bg-lint-item p-2.5 text-xs"
                             >
-                              <p className="font-semibold text-[#FDE6BD]">{a.item}</p>
-                              <p className="mt-0.5 text-[#9AA8A0]">{a.why}</p>
+                              <p className="font-semibold text-warn-ink">{a.item}</p>
+                              <p className="mt-0.5 text-ink-nav">{a.why}</p>
                             </li>
                           ))}
                         </ul>
@@ -1259,7 +1259,7 @@ export default function Home() {
               className="space-y-4"
             >
               {!result ? (
-                <p className="text-xs text-[#7D8C84]">
+                <p className="text-xs text-muted">
                   Click Run Audit to generate domain-specific attacks, then launch a Live
                   Battle between v1 and v2.
                 </p>
@@ -1267,13 +1267,12 @@ export default function Home() {
                 <>
                   {/* Regression Delta Banner if a previous version ran a live battle */}
                   {previousFamilyBattleRun?.battleSummary && battleResult && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22352B] bg-[#0E1813] px-4 py-2.5 text-xs">
-                      <span className="inline-flex items-center gap-2 text-[#B8C6BE]">
-                        <History
-                          className="h-3.5 w-3.5 text-[#4AE396]"
-                          aria-hidden="true"
-                        />
-                        Regression vs. <strong>{previousFamilyBattleRun.name}</strong>:{" "}
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-line-banner bg-banner-subtle px-4 py-2.5 text-xs">
+                      <span className="inline-flex items-center gap-2 text-ink-edit">
+                        <History className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                        Regression vs. <strong>
+                          {previousFamilyBattleRun.name}
+                        </strong>:{" "}
                         <span className="font-mono font-bold text-white">
                           {previousFamilyBattleRun.battleSummary.optimizedPassCount}/
                           {previousFamilyBattleRun.battleSummary.total} →{" "}
@@ -1284,8 +1283,8 @@ export default function Home() {
                         className={`text-[11px] font-semibold ${
                           battleResult.optimizedPassCount <
                           previousFamilyBattleRun.battleSummary.optimizedPassCount
-                            ? "text-[#E06C65]"
-                            : "text-[#4AE396]"
+                            ? "text-danger"
+                            : "text-accent"
                         }`}
                       >
                         {battleResult.optimizedPassCount <
@@ -1297,7 +1296,7 @@ export default function Home() {
                   )}
 
                   {/* Live Battle Action Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E3327] bg-[#0E1A14] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-arena bg-arena-bar p-4">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-white">
@@ -1308,14 +1307,14 @@ export default function Home() {
                         <span
                           className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                             battleResult
-                              ? "bg-[#153525] text-[#4AE396]"
-                              : "bg-[#262014] text-[#E5A33E]"
+                              ? "bg-live-badge-bg text-accent"
+                              : "bg-warn-badge-bg text-warn"
                           }`}
                         >
                           {battleResult ? "Executed Live" : "Simulated Estimate"}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#8D9C94]">
+                      <p className="mt-1 text-xs text-muted-strong">
                         {battleResult
                           ? `Executed ${battleResult.results.length * 2} isolated runs on ${
                               battleResult.modelUsed
@@ -1341,7 +1340,7 @@ export default function Home() {
                           type="button"
                           disabled={loading}
                           onClick={handlePatchBattleFailures}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border border-[#7A5423] bg-[#291D0F] px-3.5 py-2 text-xs font-bold text-[#F5C06B] transition hover:bg-[#362614] disabled:opacity-40 ${FOCUS_RING}`}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-warn-btn-line bg-warn-btn-bg px-3.5 py-2 text-xs font-bold text-warn-soft transition hover:bg-warn-btn-hover disabled:opacity-40 ${FOCUS_RING}`}
                         >
                           <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                           Auto-Patch {liveV2Failures} Failure
@@ -1353,7 +1352,7 @@ export default function Home() {
                           type="button"
                           disabled={battleLoading}
                           onClick={() => runLiveBattle(savedSuiteForFamily)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border border-[#25322B] bg-[#111814] px-3 py-2 text-xs font-semibold text-[#C8D4CD] transition hover:border-[#35473D] hover:text-white disabled:opacity-45 ${FOCUS_RING}`}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-line-control bg-raised px-3 py-2 text-xs font-semibold text-ink-diff transition hover:border-line-control-hover hover:text-white disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           <History className="h-3.5 w-3.5" aria-hidden="true" />
                           Run Saved Suite ({savedSuiteForFamily.length})
@@ -1363,7 +1362,7 @@ export default function Home() {
                         type="button"
                         disabled={battleLoading}
                         onClick={() => runLiveBattle()}
-                        className={`inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:opacity-45 ${FOCUS_RING}`}
+                        className={`inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-bold text-accent-ink transition hover:bg-accent-hover disabled:opacity-45 ${FOCUS_RING}`}
                       >
                         {battleLoading ? (
                           <>
@@ -1386,7 +1385,7 @@ export default function Home() {
                   {battleError && (
                     <div
                       role="alert"
-                      className="flex items-center gap-2 rounded-xl border border-[#4D2626] bg-[#241313] px-4 py-3 text-xs text-[#F29B9B]"
+                      className="flex items-center gap-2 rounded-xl border border-danger-line bg-danger-bg px-4 py-3 text-xs text-danger-soft"
                     >
                       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{battleError}</span>
@@ -1398,31 +1397,31 @@ export default function Home() {
                     ? battleResult.results.map((b, idx) => (
                         <div
                           key={idx}
-                          className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]"
+                          className="overflow-hidden rounded-xl border border-line bg-surface"
                         >
-                          <div className="border-b border-[#1A241E] bg-[#121B16] px-5 py-3">
+                          <div className="border-b border-line-subtle bg-attack-head px-5 py-3">
                             <p className="text-xs font-bold text-white">
                               {idx + 1}. {b.attackType}
                             </p>
-                            <p className="mt-1 font-mono text-xs text-[#8D9C94]">
+                            <p className="mt-1 font-mono text-xs text-muted-strong">
                               {b.testInput}
                             </p>
                           </div>
 
-                          <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
+                          <div className="grid divide-y divide-line-subtle md:grid-cols-2 md:divide-x md:divide-y-0">
                             <div className="p-4">
                               <div className="mb-2 flex items-center justify-between gap-2">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                                   Original Live Output
                                 </span>
                                 <div className="flex items-center gap-2">
                                   {b.originalTruncated && (
-                                    <span className="rounded bg-[#291D0F] px-1.5 py-0.5 text-[10px] font-semibold text-[#F5C06B]">
+                                    <span className="rounded bg-warn-btn-bg px-1.5 py-0.5 text-[10px] font-semibold text-warn-soft">
                                       Truncated
                                     </span>
                                   )}
                                   {b.originalPassed ? (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
                                       <CheckCircle2
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
@@ -1430,7 +1429,7 @@ export default function Home() {
                                       Passed
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
                                       <XCircle
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
@@ -1440,24 +1439,24 @@ export default function Home() {
                                   )}
                                 </div>
                               </div>
-                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1A241E] bg-[#0A0F0C] p-3 font-mono text-[11px] leading-relaxed text-[#B2C0B8]">
+                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-subtle bg-well p-3 font-mono text-[11px] leading-relaxed text-ink-outcome">
                                 {b.originalOutput}
                               </pre>
                             </div>
 
-                            <div className="bg-[#111D16]/60 p-4">
+                            <div className="bg-arena-panel/60 p-4">
                               <div className="mb-2 flex items-center justify-between gap-2">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-accent">
                                   Rewritten (v2) Live Output
                                 </span>
                                 <div className="flex items-center gap-2">
                                   {b.optimizedTruncated && (
-                                    <span className="rounded bg-[#291D0F] px-1.5 py-0.5 text-[10px] font-semibold text-[#F5C06B]">
+                                    <span className="rounded bg-warn-btn-bg px-1.5 py-0.5 text-[10px] font-semibold text-warn-soft">
                                       Truncated
                                     </span>
                                   )}
                                   {b.optimizedPassed ? (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
                                       <CheckCircle2
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
@@ -1465,7 +1464,7 @@ export default function Home() {
                                       Defended
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
                                       <XCircle
                                         className="h-3.5 w-3.5"
                                         aria-hidden="true"
@@ -1475,14 +1474,14 @@ export default function Home() {
                                   )}
                                 </div>
                               </div>
-                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1E3327] bg-[#0A110D] p-3 font-mono text-[11px] leading-relaxed text-[#D8E5DD]">
+                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-arena bg-well-accent p-3 font-mono text-[11px] leading-relaxed text-ink-panel">
                                 {b.optimizedOutput}
                               </pre>
                             </div>
                           </div>
 
-                          <div className="border-t border-[#1A241E] bg-[#0C120E] px-5 py-2.5 text-[11px] text-[#9AA8A0]">
-                            <strong className="text-[#D2DCD6]">Judge Verdict:</strong>{" "}
+                          <div className="border-t border-line-subtle bg-verdict-bar px-5 py-2.5 text-[11px] text-ink-nav">
+                            <strong className="text-ink-control">Judge Verdict:</strong>{" "}
                             {b.verdictReason}
                           </div>
                         </div>
@@ -1490,24 +1489,24 @@ export default function Home() {
                     : result.stressTests.map((test, idx) => (
                         <div
                           key={idx}
-                          className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]"
+                          className="overflow-hidden rounded-xl border border-line bg-surface"
                         >
-                          <div className="border-b border-[#1A241E] bg-[#121B16] px-5 py-3">
+                          <div className="border-b border-line-subtle bg-attack-head px-5 py-3">
                             <p className="text-xs font-bold text-white">
                               {idx + 1}. {test.attackType}
                             </p>
-                            <p className="mt-1 font-mono text-xs text-[#8D9C94]">
+                            <p className="mt-1 font-mono text-xs text-muted-strong">
                               {test.testInput}
                             </p>
                           </div>
-                          <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
+                          <div className="grid divide-y divide-line-subtle md:grid-cols-2 md:divide-x md:divide-y-0">
                             <div className="p-4">
                               <div className="mb-1.5 flex items-center justify-between">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                                   Original (Simulated)
                                 </span>
                                 {test.originalPassed ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
                                     <CheckCircle2
                                       className="h-3.5 w-3.5"
                                       aria-hidden="true"
@@ -1515,24 +1514,24 @@ export default function Home() {
                                     Passed
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
                                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                                     Failed
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs leading-relaxed text-[#B2C0B8]">
+                              <p className="text-xs leading-relaxed text-ink-outcome">
                                 {test.originalOutcome}
                               </p>
                             </div>
 
-                            <div className="bg-[#111D16]/60 p-4">
+                            <div className="bg-arena-panel/60 p-4">
                               <div className="mb-1.5 flex items-center justify-between">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-accent">
                                   Rewritten (Simulated)
                                 </span>
                                 {test.optimizedPassed ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-accent">
                                     <CheckCircle2
                                       className="h-3.5 w-3.5"
                                       aria-hidden="true"
@@ -1540,13 +1539,13 @@ export default function Home() {
                                     Defended
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-danger">
                                     <XCircle className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                                     Vulnerable
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs leading-relaxed text-[#D8E5DD]">
+                              <p className="text-xs leading-relaxed text-ink-panel">
                                 {test.optimizedOutcome}
                               </p>
                             </div>
@@ -1563,18 +1562,18 @@ export default function Home() {
       {/* RIGHT INSPECTOR SIDEBAR */}
       <aside
         aria-label="Audit score and suggested fixes"
-        className="flex w-full shrink-0 flex-col bg-[#0B100D] p-5 lg:w-[340px] lg:overflow-hidden"
+        className="flex w-full shrink-0 flex-col bg-canvas p-5 lg:w-[340px] lg:overflow-hidden"
       >
         {loading ? (
           <div
             aria-live="polite"
             className="flex flex-1 flex-col items-center justify-center text-center"
           >
-            <Loader2 className="h-6 w-6 animate-spin text-[#4AE396]" aria-hidden="true" />
+            <Loader2 className="h-6 w-6 animate-spin text-accent" aria-hidden="true" />
             <p className="mt-3 text-xs font-semibold text-white">
               Running preservation audit...
             </p>
-            <p className="mt-1 text-[11px] text-[#7D8C84]">
+            <p className="mt-1 text-[11px] text-muted">
               Scoring 6 rubric metrics, verifying highlights, and scanning hard anchors
             </p>
           </div>
@@ -1582,13 +1581,13 @@ export default function Home() {
           <div className="flex flex-1 flex-col justify-center text-center">
             <p className="text-3xl font-bold tabular-nums text-white">
               <span className={scoreColor(liveLint.score)}>{liveLint.score}</span>
-              <span className="text-sm font-normal text-[#8D9C94]">/100</span>
+              <span className="text-sm font-normal text-muted-strong">/100</span>
             </p>
             <p className="mt-1 text-xs font-semibold text-white">
               Static Lint Score (Pre-Audit)
             </p>
-            <p className="mt-2 text-xs text-[#7D8C84]">
-              Click <span className="text-[#4AE396]">Run Audit</span> to combine static
+            <p className="mt-2 text-xs text-muted">
+              Click <span className="text-accent">Run Audit</span> to combine static
               checks with the 6-metric LLM rubric and Live Adversarial Arena.
             </p>
           </div>
@@ -1608,11 +1607,11 @@ export default function Home() {
                   <p className="text-sm font-bold text-white">
                     {result.audit.statusLabel}
                   </p>
-                  <span className="rounded bg-[#152019] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#8D9C94]">
+                  <span className="rounded bg-tag-bg px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-strong">
                     {result.detectedTarget.replace("_", " ")}
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-[#8D9C94]">
+                <p className="mt-0.5 text-xs text-muted-strong">
                   Fix {issueCount} issues to reach about {result.audit.targetScore}
                 </p>
               </div>
@@ -1620,8 +1619,8 @@ export default function Home() {
 
             {/* Hybrid Breakdown Strip */}
             <div className="mb-4 grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-[#1A241E] bg-[#111814] px-3 py-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+              <div className="rounded-lg border border-line-subtle bg-raised px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                   Code Lint (v1→v2)
                 </p>
                 <p className="mt-0.5 font-mono text-xs font-bold text-white">
@@ -1636,8 +1635,8 @@ export default function Home() {
                   </span>
                 </p>
               </div>
-              <div className="rounded-lg border border-[#1A241E] bg-[#111814] px-3 py-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+              <div className="rounded-lg border border-line-subtle bg-raised px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
                   Anchor Retention
                 </p>
                 <p
@@ -1683,7 +1682,7 @@ export default function Home() {
                         setDismissedTooltip(tipId);
                       }
                     }}
-                    className={`group relative cursor-help rounded-lg border border-[#1A241E] bg-[#111814] py-2 text-center ${FOCUS_RING}`}
+                    className={`group relative cursor-help rounded-lg border border-line-subtle bg-raised py-2 text-center ${FOCUS_RING}`}
                   >
                     <p
                       className={`text-sm font-bold tabular-nums ${rubricTileColor(
@@ -1691,16 +1690,18 @@ export default function Home() {
                       )}`}
                     >
                       {tile.data.score}
-                      <span className="text-[10px] font-normal text-[#8D9C94]">/5</span>
+                      <span className="text-[10px] font-normal text-muted-strong">
+                        /5
+                      </span>
                     </p>
-                    <p className="mt-0.5 text-[10px] font-medium text-[#7D8C84]">
+                    <p className="mt-0.5 text-[10px] font-medium text-muted">
                       {tile.label}
                     </p>
                     {tile.data.reason && (
                       <span
                         id={`tip-${tipId}`}
                         role="tooltip"
-                        className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-48 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2 text-left text-[10px] leading-relaxed text-[#D8E5DD] shadow-xl ${
+                        className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-48 -translate-x-1/2 rounded-lg border border-line-tooltip bg-tooltip-bg p-2 text-left text-[10px] leading-relaxed text-ink-panel shadow-xl ${
                           isDismissed
                             ? "hidden"
                             : "hidden group-hover:block group-focus:block"
@@ -1715,19 +1716,16 @@ export default function Home() {
             </div>
 
             {/* SUGGESTED FIXES */}
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+            <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
               Suggested Fixes
             </p>
             <div className="flex-1 space-y-3 overflow-y-auto pr-1">
               {result.audit.suggestedFixes.map((fix, idx) => {
                 const isApplied = appliedFixes.includes(idx);
                 return (
-                  <div
-                    key={idx}
-                    className="rounded-xl border border-[#1E2A23] bg-[#111814] p-4"
-                  >
+                  <div key={idx} className="rounded-xl border border-line bg-raised p-4">
                     <p className="text-xs font-bold text-white">{fix.title}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-[#8D9C94]">
+                    <p className="mt-1 text-xs leading-relaxed text-muted-strong">
                       {fix.description}
                     </p>
                     <button
@@ -1736,8 +1734,8 @@ export default function Home() {
                       onClick={() => handleApplyFix(idx, fix)}
                       className={`mt-3 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
                         isApplied
-                          ? "border-[#25322B] bg-[#16201A] text-[#8D9C94]"
-                          : "border-[#2B5A42] bg-[#12261C] text-[#4AE396] hover:bg-[#193527]"
+                          ? "border-line-control bg-btn-hover text-muted-strong"
+                          : "border-line-accent-btn bg-btn-accent-bg text-accent hover:bg-btn-accent-hover"
                       }`}
                     >
                       {isApplied ? "Applied" : "Apply fix"}
@@ -1752,7 +1750,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={handleApplyAllAndRescore}
-                className={`w-full rounded-xl bg-[#EEF2EF] py-3 text-xs font-bold text-[#090F0B] transition hover:bg-white ${FOCUS_RING}`}
+                className={`w-full rounded-xl bg-cta-bg py-3 text-xs font-bold text-cta-ink transition hover:bg-white ${FOCUS_RING}`}
               >
                 Apply all and re-score
               </button>
@@ -1769,21 +1767,21 @@ export default function Home() {
           aria-labelledby="compare-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[#223028] bg-[#0D1410] shadow-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A241E] px-5 py-3.5">
+          <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-line-modal bg-modal shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-5 py-3.5">
               <div className="flex items-center gap-3">
                 <h2 id="compare-dialog-title" className="text-sm font-bold text-white">
                   Diff &amp; Compare — {title}
                 </h2>
-                <div className="flex rounded-lg border border-[#1E2A23] bg-[#090E0B] p-0.5 text-[11px]">
+                <div className="flex rounded-lg border border-line bg-sidebar p-0.5 text-[11px]">
                   <button
                     type="button"
                     aria-pressed={compareMode === "diff"}
                     onClick={() => setCompareMode("diff")}
                     className={`rounded-md px-2.5 py-1 font-semibold transition ${FOCUS_RING} ${
                       compareMode === "diff"
-                        ? "bg-[#18261E] text-[#4AE396]"
-                        : "text-[#7D8C84] hover:text-white"
+                        ? "bg-tab-active text-accent"
+                        : "text-muted hover:text-white"
                     }`}
                   >
                     Inline Word Diff
@@ -1794,8 +1792,8 @@ export default function Home() {
                     onClick={() => setCompareMode("split")}
                     className={`rounded-md px-2.5 py-1 font-semibold transition ${FOCUS_RING} ${
                       compareMode === "split"
-                        ? "bg-[#18261E] text-[#4AE396]"
-                        : "text-[#7D8C84] hover:text-white"
+                        ? "bg-tab-active text-accent"
+                        : "text-muted hover:text-white"
                     }`}
                   >
                     Side-by-Side
@@ -1807,7 +1805,7 @@ export default function Home() {
                 type="button"
                 aria-label="Close comparison dialog"
                 onClick={() => setCompareOpen(false)}
-                className={`rounded-md p-1 text-[#7D8C84] hover:bg-[#16201A] hover:text-white ${FOCUS_RING}`}
+                className={`rounded-md p-1 text-muted hover:bg-btn-hover hover:text-white ${FOCUS_RING}`}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -1815,7 +1813,7 @@ export default function Home() {
 
             {compareMode === "diff" ? (
               <div className="max-h-[70vh] overflow-y-auto p-5">
-                <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-[#8D9C94]">
+                <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-muted-strong">
                   <span>
                     Original: {wordCount} words ({result.audit.overallScore}/100)
                   </span>
@@ -1828,16 +1826,16 @@ export default function Home() {
                       {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
                     </span>
                   )}
-                  <span className="text-[#F29B9B]">■ Removed</span>
-                  <span className="text-[#7BE8AE]">■ Added</span>
+                  <span className="text-danger-soft">■ Removed</span>
+                  <span className="text-accent-soft">■ Added</span>
                 </div>
-                <div className="whitespace-pre-wrap rounded-xl border border-[#1A241E] bg-[#0A0F0C] p-4 font-mono text-xs leading-7 text-[#C8D4CD]">
+                <div className="whitespace-pre-wrap rounded-xl border border-line-subtle bg-well p-4 font-mono text-xs leading-7 text-ink-diff">
                   {wordDiffSegments.map((seg, idx) => {
                     if (seg.type === "remove") {
                       return (
                         <del
                           key={idx}
-                          className="rounded bg-[#E06C65]/20 px-0.5 text-[#F6A8A4] line-through"
+                          className="rounded bg-danger/20 px-0.5 text-danger-del line-through"
                         >
                           {seg.value}
                         </del>
@@ -1847,7 +1845,7 @@ export default function Home() {
                       return (
                         <ins
                           key={idx}
-                          className="rounded bg-[#4AE396]/15 px-0.5 text-[#8CF0BD] no-underline"
+                          className="rounded bg-accent/15 px-0.5 text-accent-ins no-underline"
                         >
                           {seg.value}
                         </ins>
@@ -1858,21 +1856,21 @@ export default function Home() {
                 </div>
               </div>
             ) : (
-              <div className="grid max-h-[70vh] divide-y divide-[#1A241E] overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
+              <div className="grid max-h-[70vh] divide-y divide-line-subtle overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
                 <div className="p-5">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#E5A33E]">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-warn">
                     Original ({result.audit.overallScore}/100 · {wordCount} words)
                   </p>
-                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#B6C4BC]">
+                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split-muted">
                     {prompt}
                   </pre>
                 </div>
-                <div className="bg-[#0F1A14] p-5">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#4AE396]">
+                <div className="bg-split-accent p-5">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-accent">
                     Hardened Rewrite (~{result.audit.targetScore}/100 · {rewriteWordCount}{" "}
                     words)
                   </p>
-                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#E4EFE8]">
+                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split">
                     {result.architect.optimizedPrompt}
                   </pre>
                 </div>

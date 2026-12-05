@@ -36,10 +36,38 @@ npm install
 cp .env.example .env.local
 # Set GEMINI_API_KEY in .env.local
 npm run dev
-npm test
-npm run lint
-npm run build
+npm run check
 ```
+
+## Project Structure
+
+```text
+src/
+  app/
+    api/
+      analyze/route.ts      # Stage 1 & 2 API route (audit + preservation rewrite)
+      battle/route.ts       # Stage 3 API route (isolated v1/v2 battle + blinded judge)
+    globals.css             # Tailwind v4 @theme design tokens & font mapping
+    layout.tsx              # Root layout & Geist font setup
+    page.tsx                # 3-column IDE workspace
+  lib/
+    prompt-utils.ts         # Deterministic linting, anchor scanning, diffing, export helpers
+    prompt-utils.test.mjs   # Node test suite
+```
+
+## Scripts
+
+| Script         | Command                                              | Purpose                               |
+| -------------- | ---------------------------------------------------- | ------------------------------------- |
+| `dev`          | `next dev`                                           | Start local development server        |
+| `build`        | `next build`                                         | Production build                      |
+| `start`        | `next start`                                         | Serve production build                |
+| `typecheck`    | `tsc --noEmit`                                       | Run strict TypeScript check           |
+| `lint`         | `eslint . --max-warnings 0`                          | Run ESLint with zero warnings allowed |
+| `format`       | `prettier --write .`                                 | Format repository files               |
+| `format:check` | `prettier --check .`                                 | Verify Prettier formatting            |
+| `test`         | `node --test src/lib/prompt-utils.test.mjs`          | Run unit tests                        |
+| `check`        | `typecheck && lint && format:check && test && build` | Full CI gate                          |
 
 ## Live Demo
 

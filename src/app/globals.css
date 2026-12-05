@@ -1,26 +1,113 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Core semantic surfaces & accents */
+  --color-canvas: #0b100d;
+  --color-surface: #0f1612;
+  --color-raised: #111814;
+  --color-line: #1e2a23;
+  --color-accent: #4ae396;
+  --color-muted: #7d8c84;
+  --color-muted-strong: #8d9c94;
+
+  /* Extended dark-IDE surfaces */
+  --color-sidebar: #090e0b;
+  --color-well: #0a0f0c;
+  --color-well-accent: #0a110d;
+  --color-verdict-bar: #0c120e;
+  --color-modal: #0d1410;
+  --color-banner-subtle: #0e1813;
+  --color-arena-bar: #0e1a14;
+  --color-split-accent: #0f1a14;
+  --color-nav-hover: #101813;
+  --color-badge-bg: #102017;
+  --color-pass-bg: #10241a;
+  --color-arena-panel: #111d16;
+  --color-lint-item: #121a15;
+  --color-attack-head: #121b16;
+  --color-btn-accent-bg: #12261c;
+  --color-tooltip-bg: #131c17;
+  --color-nav-active: #141d18;
+  --color-tag-bg: #152019;
+  --color-live-badge-bg: #153525;
+  --color-btn-hover: #16201a;
+  --color-tab-active: #18261e;
+  --color-btn-accent-hover: #193527;
+
+  /* Extended borders */
+  --color-line-subtle: #1a241e;
+  --color-line-item: #1b2620;
+  --color-line-arena: #1e3327;
+  --color-line-badge: #1e3b2b;
+  --color-line-anchor: #1e4731;
+  --color-line-pass: #1f4a33;
+  --color-line-modal: #223028;
+  --color-line-banner: #22352b;
+  --color-line-assumption: #242f28;
+  --color-line-control: #25322b;
+  --color-line-tooltip: #2b3b31;
+  --color-line-accent-btn: #2b5a42;
+  --color-line-control-hover: #35473d;
+
+  /* Text & accent variants */
+  --color-ink: #eaefed;
+  --color-ink-bright: #f0f5f2;
+  --color-ink-highlight: #e8efea;
+  --color-ink-split: #e4efe8;
+  --color-ink-tooltip: #e2ece6;
+  --color-ink-code: #dce6e0;
+  --color-ink-panel: #d8e5dd;
+  --color-ink-control: #d2dcd6;
+  --color-ink-diff: #c8d4cd;
+  --color-ink-req: #c6d3cc;
+  --color-ink-tab-hover: #c4d0c9;
+  --color-ink-edit: #b8c6be;
+  --color-ink-split-muted: #b6c4bc;
+  --color-ink-outcome: #b2c0b8;
+  --color-ink-detail: #a8b6ae;
+  --color-ink-nav: #9aa8a0;
+  --color-accent-hover: #5ceda3;
+  --color-accent-soft: #7be8ae;
+  --color-accent-banner: #8cebb9;
+  --color-accent-ins: #8cf0bd;
+  --color-accent-ink: #07120b;
+  --color-accent-ink-alt: #08120c;
+  --color-cta-bg: #eef2ef;
+  --color-cta-ink: #090f0b;
+
+  /* Warning (amber) */
+  --color-warn: #e5a33e;
+  --color-warn-soft: #f5c06b;
+  --color-warn-banner: #f2d194;
+  --color-warn-ink: #fde6bd;
+  --color-warn-banner-bg: #211a10;
+  --color-warn-badge-bg: #262014;
+  --color-warn-btn-bg: #291d0f;
+  --color-warn-btn-hover: #362614;
+  --color-warn-line: #523e1e;
+  --color-warn-btn-line: #7a5423;
+
+  /* Danger (red) */
+  --color-danger: #e06c65;
+  --color-danger-chip: #e8a09b;
+  --color-danger-soft: #f29b9b;
+  --color-danger-banner: #f4a6a6;
+  --color-danger-del: #f6a8a4;
+  --color-danger-ink: #f9d0ce;
+  --color-danger-chip-bg: #221313;
+  --color-danger-bg: #241313;
+  --color-danger-anchor-bg: #261414;
+  --color-danger-line: #4d2626;
+  --color-danger-banner-line: #5a2626;
+  --color-danger-anchor-line: #6e3030;
+  --color-danger-chip-line: #8f4a46;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
