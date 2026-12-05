@@ -9,7 +9,7 @@ import {
 export const maxDuration = 60;
 
 // Primary: gemini-3.6-flash for live benchmarking (keeps 3.5-flash-lite untouched)
-const BATTLE_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"] as const;
+const BATTLE_MODELS = ["gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-3.8-flash"] as const;
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 24;
@@ -204,4 +204,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
 
