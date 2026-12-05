@@ -344,10 +344,13 @@ export function lintPrompt(text: string): LintReport {
     /<[a-zA-Z_][\w-]*>\s*\{\{(?!\s*(?:TODO|INSERT|REPLACE)\b)[^}]+\}\}\s*<\/[a-zA-Z_][\w-]*>/gi,
     ""
   );
-  const placeholders = sanitizedForVars.match(
-    /(\{\{[^}]*\}\}|\[(?:INSERT|TODO|YOUR|REPLACE)[^\]]*\]|<TODO[^>]*>|\bTBD\b)/gi
-  );
-  if (placeholders && placeholders.length > 0) {
+  const placeholders = [
+    ...(sanitizedForVars.match(
+      /(\{\{[^}]*\}\}|\[(?:INSERT|TODO|YOUR|REPLACE)[^\]]*\]|<TODO[^>]*>|\bTBD\b)/gi
+    ) ?? []),
+    ...(sanitizedForVars.match(/\bTODO\b/g) ?? []),
+  ];
+  if (placeholders.length > 0) {
     issues.push({
       id: "UNFILLED_PLACEHOLDER",
       severity: "error",
@@ -478,7 +481,7 @@ export function verifyHighlights(
   let droppedCount = 0;
 
   for (const h of highlights) {
-    const phrase = (h.phrase ?? "").trim();
+    const phrase = typeof h?.phrase === "string" ? h.phrase.trim() : "";
     const key = phrase.toLowerCase();
     if (phrase.length < 2 || !lowerPrompt.includes(key) || seen.has(key)) {
       droppedCount += 1;
@@ -530,7 +533,7 @@ export function extractHardAnchors(text: string): string[] {
 
   const numericBounds =
     text.match(
-      /(?:<=|>=|<|>|~)?\b\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|ms|s|sec|min|chars?|words?|lines?|rows?|retries|attempts|tokens?)|x)?\b/gi
+      /(?:<=|>=|<|>|~)?\b\d+(?:,\d{3})*(?:\.\d+)?(?:\s*%|(?:\s*(?:ms|s|sec|min|chars?|words?|lines?|rows?|retries|attempts|tokens?)|x)\b)?/gi
     ) ?? [];
   for (const n of numericBounds) {
     const cleaned = n.trim();
