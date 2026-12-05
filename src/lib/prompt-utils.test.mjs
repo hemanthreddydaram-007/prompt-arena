@@ -1,6 +1,7 @@
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { GEMINI_INPUT_RATES_PER_1M } from "./config.ts";
 import { ANALYZE_SYSTEM_INSTRUCTION } from "./server/analysis-schema.ts";
 import {
   SAMPLES,
@@ -400,18 +401,36 @@ test("ANALYZE_SYSTEM_INSTRUCTION enforces placeholder ban, untrusted-input bound
 });
 
 test("estimateCostComparison supports Flash-Lite lookup and safely handles unpriced fallback models", () => {
-  const lite = estimateCostComparison(
+  const lite31 = estimateCostComparison(
     "hello world",
     "hello world v2",
     "gemini-3.1-flash-lite"
   );
-  assert.equal(lite.modelLabel, "Gemini 3.1 Flash-Lite");
-  assert.equal(lite.inputRatePer1M, 0.25);
+  assert.equal(lite31.modelLabel, "Gemini 3.1 Flash-Lite");
+  assert.equal(lite31.inputRatePer1M, 0.25);
+
+  assert.deepEqual(GEMINI_INPUT_RATES_PER_1M["gemini-3.5-flash-lite"], {
+    label: "Gemini 3.5 Flash-Lite",
+    rate: 0.3,
+  });
+
+  // 714 words * 1.4 = 999.6 -> 1,000 tokens/call (1,000,000 input tokens across 1,000 calls = $0.30)
+  const words1kTokens = Array.from({ length: 714 }, () => "token").join(" ");
+  const lite35 = estimateCostComparison(
+    words1kTokens,
+    `${words1kTokens} extra`,
+    "gemini-3.5-flash-lite"
+  );
+  assert.equal(lite35.modelLabel, "Gemini 3.5 Flash-Lite");
+  assert.equal(lite35.inputRatePer1M, 0.3);
+  assert.notEqual(lite35.modelLabel, "Gemini 3.6 Flash");
+  assert.equal(lite35.originalTokens, 1000);
+  assert.equal(lite35.originalPer1kUsd, 0.3);
 
   const fallback = estimateCostComparison(
     "hello world",
     "hello world v2",
-    "gemini-3.5-flash-lite"
+    "unknown-model-id"
   );
   assert.equal(fallback.modelLabel, "Gemini 3.6 Flash");
   assert.equal(fallback.inputRatePer1M, 0.75);
