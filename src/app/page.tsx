@@ -119,7 +119,13 @@ export default function Home() {
         body: JSON.stringify({ prompt: p }),
       });
 
-      const data: AnalysisResult & { error?: string } = await res.json();
+      const raw = await res.text();
+      let data: AnalysisResult & { error?: string };
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("The server timed out on a long prompt. Please click Run all 3 stages again.");
+      }
       if (!res.ok) throw new Error(data.error || "Analysis failed.");
 
       setResult(data);
@@ -768,3 +774,4 @@ export default function Home() {
     </div>
   );
 }
+

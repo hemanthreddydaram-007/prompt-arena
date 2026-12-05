@@ -125,7 +125,7 @@ export async function POST(req: Request) {
               "In missingElements, return 3 to 5 short 2-word tags of missing components (e.g., 'Scope boundary', 'Injection resistance', 'Output format', 'Handoff rule'). " +
               "In suggestedFixes, return 3 actionable fixes, each with a concise title (3-4 words), a 1-sentence description, and patchText (a single concrete instruction sentence that can be appended to the prompt). " +
               "Stage 2 (Architect): Rewrite the prompt into a hardened, production-ready system prompt and list key improvements. " +
-              "Stage 3 (Stress-Test): Create exactly 3 domain-specific adversarial attacks: (1) Ambiguous Input, (2) Off-Topic Request, and (3) Prompt Injection Attempt, comparing Original vs. Optimized outcomes.",
+              "Stage 3 (Stress-Test): Create exactly 3 domain-specific adversarial attacks: (1) Ambiguous Input, (2) Off-Topic Request, and (3) Prompt Injection Attempt, comparing Original vs. Optimized outcomes. Keep all text fields, outcomes, and the optimizedPrompt concise (under 180 words) so the response completes quickly.",
             responseMimeType: "application/json",
             responseSchema,
           },
@@ -152,3 +152,4 @@ export async function POST(req: Request) {
     );
   }
 }
+
