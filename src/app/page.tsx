@@ -124,7 +124,7 @@ export default function Home() {
       try {
         data = JSON.parse(raw);
       } catch {
-        throw new Error("The server timed out on a long prompt. Please click Run all 3 stages again.");
+        throw new Error("The server timed out on a long prompt. Please click Run Audit again.");
       }
       if (!res.ok) throw new Error(data.error || "Analysis failed.");
 
@@ -150,7 +150,7 @@ export default function Home() {
     setError("");
     setAppliedFixes([]);
     setActiveRunId(null);
-    runAnalysis(sample.prompt, sample.name);
+    setIsEditing(true);
   }
 
   function handleNewPrompt() {
@@ -354,7 +354,7 @@ export default function Home() {
               className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Run all 3 stages
+              Run Audit
             </button>
           </div>
         </header>
@@ -400,7 +400,7 @@ export default function Home() {
                 <p className="text-xs text-[#7D8C84]">
                   {result && !isEditing
                     ? "Highlights show where the prompt is weak. Hover a highlight, or pick a fix on the right."
-                    : "Write or paste your prompt below, then click Run all 3 stages."}
+                    : "Write or paste your prompt below, then click Run Audit."}
                 </p>
                 {result && (
                   <button
@@ -494,7 +494,7 @@ export default function Home() {
             <div className="space-y-5">
               {!result ? (
                 <p className="text-xs text-[#7D8C84]">
-                  Run all 3 stages to generate the hardened rewrite.
+                  Run Audit to generate the hardened rewrite.
                 </p>
               ) : (
                 <>
@@ -552,7 +552,7 @@ export default function Home() {
             <div className="space-y-4">
               {!result ? (
                 <p className="text-xs text-[#7D8C84]">
-                  Run all 3 stages to execute adversarial stress-tests.
+                  Run Audit to execute adversarial stress-tests.
                 </p>
               ) : (
                 result.stressTests.map((test, idx) => (
@@ -633,7 +633,7 @@ export default function Home() {
           <div className="flex flex-1 flex-col justify-center text-center">
             <p className="text-xs font-semibold text-white">No audit loaded</p>
             <p className="mt-1 text-xs text-[#7D8C84]">
-              Click <span className="text-[#4AE396]">Run all 3 stages</span> to inspect scores and suggested fixes.
+              Click <span className="text-[#4AE396]">Run Audit</span> to inspect scores and suggested fixes.
             </p>
           </div>
         ) : (
@@ -774,4 +774,5 @@ export default function Home() {
     </div>
   );
 }
+
 
