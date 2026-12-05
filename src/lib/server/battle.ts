@@ -14,7 +14,11 @@ import {
   OVERALL_DEADLINE_MS,
   RESERVED_JUDGE_BUDGET_MS,
 } from "./config.ts";
-import { runWithModelFallback, type ModelsClient } from "./gemini.ts";
+import {
+  formatSafeServerError,
+  runWithModelFallback,
+  type ModelsClient,
+} from "./gemini.ts";
 import { errorNoStore, isPlainObject, jsonNoStore, type HttpDecision } from "./http.ts";
 
 interface IsolatedRunOutput {
@@ -229,7 +233,7 @@ export async function executeBattlePipeline(params: {
       item,
     });
   } catch (err) {
-    console.error("PromptArena Battle Error:", err);
+    console.error("PromptArena Battle Error:", formatSafeServerError(err));
     return errorNoStore("Live battle call failed. Please retry in a few seconds.", 502);
   }
 }

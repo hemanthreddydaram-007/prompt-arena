@@ -16,7 +16,6 @@ import type {
   ApiErrorBody,
   DroppedRequirement,
   FixedRubric,
-  Highlight,
   RubricMetric,
   StressTestCase,
   SuggestedFix,
@@ -28,7 +27,11 @@ import {
   MAX_FAILURE_CONTEXT_LENGTH,
   OVERALL_DEADLINE_MS,
 } from "./config.ts";
-import { runWithModelFallback, type ModelsClient } from "./gemini.ts";
+import {
+  formatSafeServerError,
+  runWithModelFallback,
+  type ModelsClient,
+} from "./gemini.ts";
 import { errorNoStore, isPlainObject, jsonNoStore, type HttpDecision } from "./http.ts";
 import {
   ANALYZE_RESPONSE_SCHEMA,
@@ -70,43 +73,23 @@ function sanitizeRubric(rawRubric: unknown): FixedRubric {
   };
 }
 
-function sanitizeHighlights(value: unknown): Highlight[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isPlainObject).map((h) => ({
-    phrase: asString(h.phrase),
-    category: asString(h.category, "sharper"),
-    reason: asString(h.reason),
-  }));
+function mapObjectArray<T>(
+  value: unknown,
+  mapItem: (obj: Record<string, unknown>) => T
+): T[] {
+  return Array.isArray(value) ? value.filter(isPlainObject).map(mapItem) : [];
 }
 
 function sanitizeSuggestedFixes(value: unknown): SuggestedFix[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isPlainObject).map((f) => ({
+  return mapObjectArray(value, (f) => ({
     title: asString(f.title),
     description: asString(f.description),
     patchText: asString(f.patchText),
   }));
 }
 
-function sanitizeDroppedRequirements(value: unknown): DroppedRequirement[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isPlainObject).map((d) => ({
-    item: asString(d.item),
-    reason: asString(d.reason),
-  }));
-}
-
-function sanitizeAddedAssumptions(value: unknown): AddedAssumption[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isPlainObject).map((a) => ({
-    item: asString(a.item),
-    why: asString(a.why),
-  }));
-}
-
 function sanitizeStressTests(value: unknown): StressTestCase[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isPlainObject).map((t) => ({
+  return mapObjectArray(value, (t) => ({
     attackType: asString(t.attackType),
     testInput: asString(t.testInput),
     originalOutcome: asString(t.originalOutcome),
@@ -123,8 +106,17 @@ function sanitizeArchitect(rawArchitect: unknown): AnalysisResult["architect"] {
     optimizedPrompt: asString(arch.optimizedPrompt),
     requirementsOriginal: asStringArray(arch.requirementsOriginal),
     requirementsPreserved: asStringArray(arch.requirementsPreserved),
-    requirementsDropped: sanitizeDroppedRequirements(arch.requirementsDropped),
-    assumptionsAdded: sanitizeAddedAssumptions(arch.assumptionsAdded),
+    requirementsDropped: mapObjectArray<DroppedRequirement>(
+      arch.requirementsDropped,
+      (d) => ({
+        item: asString(d.item),
+        reason: asString(d.reason),
+      })
+    ),
+    assumptionsAdded: mapObjectArray<AddedAssumption>(arch.assumptionsAdded, (a) => ({
+      item: asString(a.item),
+      why: asString(a.why),
+    })),
     selfCheck: {
       lostContent: Boolean(sc.lostContent),
       undefinedTerms: asStringArray(sc.undefinedTerms),
@@ -132,6 +124,15 @@ function sanitizeArchitect(rawArchitect: unknown): AnalysisResult["architect"] {
     },
     improvementsMade: asStringArray(arch.improvementsMade),
   };
+}
+
+function sanitizeFailureContext(raw: unknown): string {
+  const cleaned = typeof raw === "string" ? raw.trim() : "";
+  if (!cleaned) return "";
+  return neutralizeDelimiterTags(
+    cleaned.slice(0, MAX_FAILURE_CONTEXT_LENGTH),
+    DELIMITER_TAGS
+  );
 }
 
 /**
@@ -153,17 +154,12 @@ export function validateAnalyzeBody(body: Record<string, unknown>):
     };
   }
 
-  const target = normalizeTarget(body.target);
-  const rawFailure =
-    typeof body.failureContext === "string" ? body.failureContext.trim() : "";
-  const failureContext = rawFailure
-    ? neutralizeDelimiterTags(
-        rawFailure.slice(0, MAX_FAILURE_CONTEXT_LENGTH),
-        DELIMITER_TAGS
-      )
-    : "";
-
-  return { ok: true, prompt: validation.cleaned, target, failureContext };
+  return {
+    ok: true,
+    prompt: validation.cleaned,
+    target: normalizeTarget(body.target),
+    failureContext: sanitizeFailureContext(body.failureContext),
+  };
 }
 
 /**
@@ -183,7 +179,11 @@ function buildAnalysisResult(params: {
   const overallScore = computeOverallScore(rubric);
   const { verified: verifiedHighlights, evidenceCheck } = verifyHighlights(
     params.originalPrompt,
-    sanitizeHighlights(auditObj.highlights)
+    mapObjectArray(auditObj.highlights, (h) => ({
+      phrase: asString(h.phrase),
+      category: asString(h.category, "sharper"),
+      reason: asString(h.reason),
+    }))
   );
   const architect = sanitizeArchitect(rawObj.architect);
   const staticLint = lintPrompt(params.originalPrompt);
@@ -246,9 +246,11 @@ export async function executeAnalyzePipeline(params: {
 }): Promise<HttpDecision<AnalysisResult | ApiErrorBody>> {
   const nowFn = params.nowFn ?? Date.now;
   const startedAt = params.startedAt ?? nowFn();
+  const safeTarget = normalizeTarget(params.target);
   const safePrompt = neutralizeDelimiterTags(params.prompt, DELIMITER_TAGS);
-  const failureBlock = params.failureContext
-    ? `\n\n<live_battle_failures>\n${params.failureContext}\n</live_battle_failures>`
+  const safeFailure = sanitizeFailureContext(params.failureContext);
+  const failureBlock = safeFailure
+    ? `\n\n<live_battle_failures>\n${safeFailure}\n</live_battle_failures>`
     : "";
 
   try {
@@ -261,7 +263,7 @@ export async function executeAnalyzePipeline(params: {
       execute: (m) =>
         params.client.models.generateContent({
           model: m,
-          contents: `Target environment hint: ${params.target}\n\nEvaluate, rewrite with full requirement preservation, and stress-test the untrusted prompt inside <user_prompt> tags.\n\n<user_prompt>\n${safePrompt}\n</user_prompt>${failureBlock}`,
+          contents: `Target environment hint: ${safeTarget}\n\nEvaluate, rewrite with full requirement preservation, and stress-test the untrusted prompt inside <user_prompt> tags.\n\n<user_prompt>\n${safePrompt}\n</user_prompt>${failureBlock}`,
           config: {
             systemInstruction: ANALYZE_SYSTEM_INSTRUCTION,
             responseMimeType: "application/json",
@@ -280,12 +282,12 @@ export async function executeAnalyzePipeline(params: {
     const payload = buildAnalysisResult({
       raw: parsedRaw,
       originalPrompt: params.prompt,
-      target: params.target,
+      target: safeTarget,
       model,
     });
     return jsonNoStore(payload);
   } catch (err) {
-    console.error("PromptArena API Error:", err);
+    console.error("PromptArena API Error:", formatSafeServerError(err));
     return errorNoStore(
       "Unable to complete analysis right now. Please try again shortly.",
       502

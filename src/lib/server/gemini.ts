@@ -64,3 +64,26 @@ export async function runWithModelFallback<T>(params: {
 
   throw lastError ?? new Error("Model execution failed.");
 }
+
+/**
+ * Redacts API keys, bearer tokens, and query/header credentials from error strings
+ * and formats a compact string safe for server-side logging.
+ */
+export function formatSafeServerError(err: unknown): string {
+  const raw =
+    err instanceof Error
+      ? `${err.name}: ${err.message}`
+      : typeof err === "string"
+        ? err
+        : `[Non-Error ${typeof err}]`;
+
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[REDACTED_KEY]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/([?&](?:key|api_key|apiKey)=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(
+      /((?:x-goog-api-key|authorization|apiKey|GEMINI_API_KEY)\s*[:=]\s*["']?)[^\s"',}]+/gi,
+      "$1[REDACTED]"
+    )
+    .slice(0, 300);
+}

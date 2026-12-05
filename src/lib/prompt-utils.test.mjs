@@ -1,6 +1,8 @@
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { GEMINI_INPUT_RATES_PER_1M } from "./config.ts";
 import { ANALYZE_SYSTEM_INSTRUCTION } from "./server/analysis-schema.ts";
 import {
@@ -656,5 +658,31 @@ test("accessibility contracts wire skip link, heading hierarchy, live regions, d
       src.includes(`aria-labelledby="tab-${id}"`),
       `Missing labelledby tab-${id}`
     );
+  }
+});
+
+test("security boundaries isolate client modules, enforce Next body size limit, and protect target=_blank links", () => {
+  const nextResponse = readFileSync(
+    new URL("./server/next-response.ts", import.meta.url),
+    "utf8"
+  );
+  assert.match(nextResponse, /MAX_JSON_BODY_CHARS\s*=\s*131_072/);
+  assert.match(nextResponse, /Request body exceeds maximum allowed size\./);
+
+  const clientDirs = ["../components", "../hooks"];
+  for (const dir of clientDirs) {
+    const dirPath = fileURLToPath(new URL(dir, import.meta.url));
+    for (const file of readdirSync(dirPath)) {
+      if (!file.endsWith(".ts") && !file.endsWith(".tsx")) continue;
+      const content = readFileSync(join(dirPath, file), "utf8");
+      assert.equal(content.includes("lib/server"), false, `Server import in ${file}`);
+      assert.equal(content.includes("GEMINI_API_KEY"), false, `API key ref in ${file}`);
+      for (const match of content.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) {
+        assert.match(
+          match[0],
+          /rel="[^"]*noopener[^"]*noreferrer|rel="[^"]*noreferrer[^"]*noopener/
+        );
+      }
+    }
   }
 });
