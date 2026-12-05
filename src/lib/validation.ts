@@ -5,7 +5,12 @@ import type { TargetEnvironment } from "./types.ts";
  * Strips trailing version suffixes (e.g. "v2") to derive the prompt family name.
  */
 export function getBasePromptName(name: string): string {
-  return name.replace(/\s+v\d+$/i, "").trim() || "Untitled Prompt";
+  return (
+    name
+      .trim()
+      .replace(/\s+v\d+$/i, "")
+      .trim() || "Untitled Prompt"
+  );
 }
 
 /**

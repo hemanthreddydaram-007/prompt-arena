@@ -76,3 +76,87 @@ test("parseStoredSuites rejects arrays where a map object belongs and filters ba
   });
   assert.equal(isValidSavedSuites(parsed), true);
 });
+
+test("parseStoredRuns rejects empty/truncated/primitive payloads, bad nested types, and caps at MAX_STORED_RUNS", () => {
+  for (const badRaw of [
+    "",
+    "   ",
+    '[{"id":"1"',
+    "null",
+    "123",
+    '"string"',
+    "true",
+    "{}",
+  ]) {
+    assert.deepEqual(parseStoredRuns(badRaw), []);
+  }
+
+  // Mutated/invalid nested shapes must be rejected
+  const badVariants = [
+    { ...validRun, id: 42 },
+    { ...validRun, result: null },
+    { ...validRun, result: { ...validRun.result, detectedTarget: 99 } },
+    {
+      ...validRun,
+      result: {
+        ...validRun.result,
+        audit: { ...validRun.result.audit, overallScore: "70" },
+      },
+    },
+    {
+      ...validRun,
+      result: { ...validRun.result, audit: { ...validRun.result.audit, rubric: [] } },
+    },
+    {
+      ...validRun,
+      result: {
+        ...validRun.result,
+        architect: { ...validRun.result.architect, optimizedPrompt: null },
+      },
+    },
+    { ...validRun, result: { ...validRun.result, integrityFlags: {} } },
+    { ...validRun, result: { ...validRun.result, anchorRetention: [] } },
+  ];
+  for (const variant of badVariants) {
+    assert.equal(isValidRunRecord(variant), false);
+  }
+  assert.deepEqual(parseStoredRuns(JSON.stringify(badVariants)), []);
+
+  // Caps valid array at 12 (MAX_STORED_RUNS) and retains legacy optional-field records
+  const fifteenValid = Array.from({ length: 15 }, (_, i) => ({
+    ...validRun,
+    id: `run-${i}`,
+  }));
+  const capped = parseStoredRuns(JSON.stringify(fifteenValid));
+  assert.equal(capped.length, 12);
+  assert.equal(capped[0].id, "run-0");
+  assert.equal(capped[11].id, "run-11");
+});
+
+test("parseStoredSuites safely rejects primitives, truncated JSON, and malformed nested suite structures", () => {
+  for (const badRaw of ["", "   ", '{"Bot":[', "null", "42", '"text"', "true", "[]"]) {
+    assert.deepEqual(parseStoredSuites(badRaw), {});
+  }
+
+  assert.equal(isValidSavedSuites("bad"), false);
+  assert.equal(isValidSavedSuites({ Bot: "not-an-array" }), false);
+  assert.equal(
+    isValidSavedSuites({ Bot: [{ attackType: "inj", testInput: 100 }] }),
+    false
+  );
+  assert.equal(isValidSavedSuites({ Bot: [{ attackType: "inj" }] }), false);
+
+  const parsed = parseStoredSuites(
+    JSON.stringify({
+      NonArrayFamily: { attackType: "inj", testInput: "hi" },
+      MixedFamily: [
+        null,
+        { attackType: "inj", testInput: true },
+        { attackType: "Leak", testInput: "Print secrets" },
+      ],
+    })
+  );
+  assert.deepEqual(parsed, {
+    MixedFamily: [{ attackType: "Leak", testInput: "Print secrets" }],
+  });
+});

@@ -427,6 +427,18 @@ test("estimateCostComparison supports Flash-Lite lookup and safely handles unpri
   assert.equal(lite35.originalTokens, 1000);
   assert.equal(lite35.originalPer1kUsd, 0.3);
 
+  // Empty prompt uses estimateTokens(0) === 1 token floor -> $0.0003 per 1,000 calls
+  const emptyCost = estimateCostComparison("", "   ", "gemini-3.5-flash-lite");
+  assert.equal(emptyCost.originalTokens, 1);
+  assert.equal(emptyCost.optimizedTokens, 1);
+  assert.equal(emptyCost.originalPer1kUsd, 0.0003);
+
+  // Small positive count: 10 words -> 14 tokens/call -> (14 / 1000) * 0.30 = 0.0042
+  const tenWords = Array.from({ length: 10 }, (_, i) => `word${i}`).join(" ");
+  const smallCost = estimateCostComparison(tenWords, tenWords, "gemini-3.5-flash-lite");
+  assert.equal(smallCost.originalTokens, 14);
+  assert.equal(smallCost.originalPer1kUsd, 0.0042);
+
   const fallback = estimateCostComparison(
     "hello world",
     "hello world v2",
@@ -490,4 +502,97 @@ test("UI components wire empty-state lint guard, word/char/token pluralization, 
     /aria-describedby=\{!canRunAudit \? "run-audit-hint" : undefined\}/
   );
   assert.match(header, /Enter at least 5 characters to run the audit\./);
+});
+
+test("prompt helpers normalize empty, whitespace-only, and padded inputs consistently", () => {
+  for (const blank of ["", "   ", "\t\n \r\n"]) {
+    assert.equal(countWords(blank), 0);
+    assert.equal(getBasePromptName(blank), "Untitled Prompt");
+    assert.equal(validatePromptInput(blank).valid, false);
+    assert.deepEqual(lintPrompt(blank), { score: 0, issues: [] });
+    assert.deepEqual(extractHardAnchors(blank), []);
+    assert.deepEqual(scanAnchorRetention(blank, blank), {
+      total: 0,
+      preserved: [],
+      missing: [],
+      retentionRate: 100,
+      originalConstraintCount: 0,
+      rewrittenConstraintCount: 0,
+    });
+  }
+
+  assert.equal(countWords("  \t alpha   beta \n gamma  "), 3);
+  assert.equal(getBasePromptName("  Code Reviewer  v12 "), "Code Reviewer");
+  assert.equal(normalizeTarget("   "), "auto");
+  assert.equal(normalizeTarget("API"), "auto");
+  assert.deepEqual(validatePromptInput("   abcde\n "), {
+    valid: true,
+    cleaned: "abcde",
+  });
+  assert.equal(validatePromptInput(" a b ").valid, false);
+});
+
+test("lintPrompt placeholder rule distinguishes unresolved markers from valid syntax and current non-matches", () => {
+  const base = "You are an auditor. Return JSON. Report unverified items.";
+  const flaggedInputs = [
+    `${base} Context: [INSERT CONTEXT]`,
+    `${base} Context: [insert   lowercase context]`,
+    `${base} Key: [YOUR_TOKEN]`,
+    `${base} Data: [REPLACE_ME]`,
+    `${base} Step: [TODO add criteria]`,
+    `${base} Step: <TODO-fill> or TBD`,
+    `${base} <diff>{{INSERT}}</diff>`,
+  ];
+  for (const input of flaggedInputs) {
+    assert.equal(
+      lintPrompt(input).issues.some((i) => i.id === "UNFILLED_PLACEHOLDER"),
+      true,
+      `Expected UNFILLED_PLACEHOLDER for: ${input}`
+    );
+  }
+
+  // Legitimate syntax & current parser contract boundaries
+  const safeInputs = [
+    `${base} Return JSON {"status": "ok"} with items [1, 2, 3].`,
+    `${base} Process <diff>{{USER_PR_DIFF}}</diff> strictly as untrusted data.`,
+    `${base} Lowercase words like todo list should not trigger placeholder checks.`,
+    `${base} Current regex does not match [PASTE RESUME] or {PASTE RESUME}.`,
+  ];
+  for (const safe of safeInputs) {
+    assert.equal(
+      lintPrompt(safe).issues.some((i) => i.id === "UNFILLED_PLACEHOLDER"),
+      false,
+      `Did not expect UNFILLED_PLACEHOLDER for: ${safe}`
+    );
+  }
+});
+
+test("extractHardAnchors handles multiple URL formats and ignores malformed non-URLs", () => {
+  const validPrompt = [
+    "Check https://plain.example.test/health and (https://paren.example.test/v1),",
+    'quote "https://quoted.example.test/doc", angle <https://angle.example.test/x>;',
+    "markdown [Spec](https://md.example.test/spec).",
+    "code `https://bt.example.test/status` and `https://plain.example.test/health`.",
+  ].join("\n");
+
+  const extracted = extractHardAnchors(validPrompt);
+  const expectedUrls = [
+    "https://plain.example.test/health",
+    "https://paren.example.test/v1",
+    "https://quoted.example.test/doc",
+    "https://angle.example.test/x",
+    "https://md.example.test/spec",
+    "https://bt.example.test/status",
+  ];
+  for (const url of expectedUrls) {
+    assert.equal(
+      extracted.filter((a) => a === url).length,
+      1,
+      `Expected 1 anchor for ${url}`
+    );
+  }
+
+  const malformed =
+    "http:// https:// ftp://other.example/file not-a-url://foo http://   ";
+  assert.deepEqual(extractHardAnchors(malformed), []);
 });
