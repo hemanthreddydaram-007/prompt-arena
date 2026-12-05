@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Layers,
   Plus,
@@ -43,6 +43,11 @@ import {
 
 const STORAGE_RUNS_KEY = "promptarena_runs_v2";
 const STORAGE_SUITES_KEY = "promptarena_suites_v2";
+const TABS = ["audit", "rewrite", "stress"] as const;
+type TabId = (typeof TABS)[number];
+
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4AE396] focus-visible:ring-offset-1 focus-visible:ring-offset-[#0B100D]";
 
 function scoreColor(score: number) {
   if (score >= 80) return "text-[#4AE396]";
@@ -73,6 +78,20 @@ export default function Home() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareMode, setCompareMode] = useState<"diff" | "split">("diff");
   const [copiedMode, setCopiedMode] = useState<"none" | "prompt" | "sdk">("none");
+  const [dismissedTooltip, setDismissedTooltip] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+  const battleAbortRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const compareTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const modalCloseRef = useRef<HTMLButtonElement | null>(null);
+  const wasCompareOpenRef = useRef(false);
+  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
+    audit: null,
+    rewrite: null,
+    stress: null,
+  });
 
   // Live Adversarial Battle state
   const [battleLoading, setBattleLoading] = useState(false);
@@ -86,6 +105,19 @@ export default function Home() {
 
   // Instant deterministic client-side static linter (0 API calls)
   const liveLint = useMemo(() => lintPrompt(prompt), [prompt]);
+
+  // Track mount lifecycle and clean up in-flight requests/timers on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      analyzeAbortRef.current?.abort();
+      battleAbortRef.current?.abort();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   // Hydrate persistent run history & regression suites safely after mount
   useEffect(() => {
@@ -133,12 +165,23 @@ export default function Home() {
   }, [savedSuites, storageLoaded]);
 
   useEffect(() => {
-    if (!compareOpen) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setCompareOpen(false);
+    if (compareOpen) {
+      wasCompareOpenRef.current = true;
+      const frame = window.requestAnimationFrame(() => {
+        modalCloseRef.current?.focus();
+      });
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") setCompareOpen(false);
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => {
+        window.cancelAnimationFrame(frame);
+        window.removeEventListener("keydown", onKeyDown);
+      };
+    } else if (wasCompareOpenRef.current) {
+      wasCompareOpenRef.current = false;
+      compareTriggerRef.current?.focus();
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
   }, [compareOpen]);
 
   async function runAnalysis(
@@ -150,8 +193,15 @@ export default function Home() {
     const runName = targetName ?? title;
     if (p.length < 5) return;
 
+    analyzeAbortRef.current?.abort();
+    battleAbortRef.current?.abort();
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
+
     setLoading(true);
     setError("");
+    setBattleLoading(false);
+    setBattleProgress("");
     setBattleResult(null);
     setBattleError("");
     setAppliedFixes([]);
@@ -161,9 +211,12 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: p, target: targetEnv, failureContext }),
+        signal: controller.signal,
       });
 
       const raw = await res.text();
+      if (controller.signal.aborted || !mountedRef.current) return;
+
       let data: AnalysisResult & { error?: string };
       try {
         data = JSON.parse(raw);
@@ -174,6 +227,7 @@ export default function Home() {
       }
 
       if (!res.ok) throw new Error(data.error || "Analysis failed.");
+      if (controller.signal.aborted || !mountedRef.current) return;
 
       setResult(data);
       setIsEditing(false);
@@ -199,9 +253,18 @@ export default function Home() {
         });
       }
     } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to analyze prompt.");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && analyzeAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }
 
@@ -217,6 +280,10 @@ export default function Home() {
 
     if (attacksToRun.length === 0) return;
 
+    battleAbortRef.current?.abort();
+    const controller = new AbortController();
+    battleAbortRef.current = controller;
+
     setBattleLoading(true);
     setBattleError("");
     setBattleResult(null);
@@ -227,6 +294,7 @@ export default function Home() {
 
     try {
       for (let i = 0; i < attacksToRun.length; i++) {
+        if (controller.signal.aborted || !mountedRef.current) return;
         const attack = attacksToRun[i];
         setBattleProgress(`Attack ${i + 1}/${attacksToRun.length}...`);
 
@@ -241,9 +309,12 @@ export default function Home() {
               testInput: attack.testInput,
             },
           }),
+          signal: controller.signal,
         });
 
         const raw = await res.text();
+        if (controller.signal.aborted || !mountedRef.current) return;
+
         let data: {
           modelUsed?: string;
           durationMs?: number;
@@ -273,6 +344,8 @@ export default function Home() {
         setBattleResult(snapshot);
       }
 
+      if (controller.signal.aborted || !mountedRef.current) return;
+
       // Persist regression suite + battle summary on the active run
       const summary = {
         originalPassCount: collected.filter((r) => r.originalPassed).length,
@@ -295,12 +368,21 @@ export default function Home() {
         );
       }
     } catch (err: unknown) {
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setBattleError(
         err instanceof Error ? err.message : "Failed to execute live battle."
       );
     } finally {
-      setBattleLoading(false);
-      setBattleProgress("");
+      if (mountedRef.current && battleAbortRef.current === controller) {
+        setBattleLoading(false);
+        setBattleProgress("");
+      }
     }
   }
 
@@ -330,6 +412,11 @@ export default function Home() {
   }
 
   function handleSelectSample(sample: { name: string; prompt: string }) {
+    analyzeAbortRef.current?.abort();
+    battleAbortRef.current?.abort();
+    setLoading(false);
+    setBattleLoading(false);
+    setBattleProgress("");
     setTitle(sample.name);
     setPrompt(sample.prompt);
     setResult(null);
@@ -342,6 +429,11 @@ export default function Home() {
   }
 
   function handleNewPrompt() {
+    analyzeAbortRef.current?.abort();
+    battleAbortRef.current?.abort();
+    setLoading(false);
+    setBattleLoading(false);
+    setBattleProgress("");
     setTitle("Untitled Prompt");
     setPrompt("");
     setResult(null);
@@ -384,9 +476,18 @@ export default function Home() {
   }
 
   function handleCopy(text: string, mode: "prompt" | "sdk") {
-    navigator.clipboard.writeText(text);
+    try {
+      void navigator.clipboard?.writeText(text).catch(() => {});
+    } catch {
+      // Ignore clipboard permission errors
+    }
     setCopiedMode(mode);
-    setTimeout(() => setCopiedMode("none"), 2000);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setCopiedMode("none");
+    }, 2000);
   }
 
   function handleDownloadPromptfoo() {
@@ -453,7 +554,7 @@ export default function Home() {
         <button
           type="button"
           onClick={handleNewPrompt}
-          className="mb-6 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#4AE396] px-3 py-2.5 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3]"
+          className={`mb-6 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#4AE396] px-3 py-2.5 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] ${FOCUS_RING}`}
         >
           <Plus className="h-4 w-4 stroke-[2.5]" aria-hidden="true" />
           New prompt
@@ -461,7 +562,7 @@ export default function Home() {
 
         {/* SAMPLES */}
         <div className="mb-6">
-          <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-[#6D7D74]">
+          <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-[#8D9C94]">
             Samples
           </p>
           <div className="space-y-1">
@@ -471,7 +572,7 @@ export default function Home() {
                 type="button"
                 disabled={loading}
                 onClick={() => handleSelectSample(s)}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${FOCUS_RING} ${
                   title === s.name
                     ? "bg-[#141D18] text-white"
                     : "text-[#9AA8A0] hover:bg-[#101813] hover:text-white"
@@ -486,7 +587,7 @@ export default function Home() {
         {/* RECENT RUNS (Persisted in localStorage) */}
         <div className="flex-1 overflow-y-auto">
           <div className="mb-2 flex items-center justify-between px-2">
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6D7D74]">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-[#8D9C94]">
               Recent Runs
             </p>
             {recentRuns.length > 0 && (
@@ -494,7 +595,7 @@ export default function Home() {
                 type="button"
                 aria-label="Clear saved run history"
                 onClick={handleClearHistory}
-                className="text-[#5E6E65] transition hover:text-[#E06C65]"
+                className={`rounded p-0.5 text-[#8D9C94] transition hover:text-[#E06C65] ${FOCUS_RING}`}
                 title="Clear saved history"
               >
                 <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -502,7 +603,7 @@ export default function Home() {
             )}
           </div>
           {recentRuns.length === 0 ? (
-            <p className="px-2 text-xs text-[#55635B]">No runs saved</p>
+            <p className="px-2 text-xs text-[#7D8C84]">No runs saved</p>
           ) : (
             <div className="space-y-1">
               {recentRuns.map((run) => (
@@ -510,6 +611,11 @@ export default function Home() {
                   key={run.id}
                   type="button"
                   onClick={() => {
+                    analyzeAbortRef.current?.abort();
+                    battleAbortRef.current?.abort();
+                    setLoading(false);
+                    setBattleLoading(false);
+                    setBattleProgress("");
                     setTitle(run.name);
                     setPrompt(run.prompt);
                     setResult(run.result);
@@ -519,7 +625,7 @@ export default function Home() {
                     setIsEditing(false);
                     setAppliedFixes([]);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition ${
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition ${FOCUS_RING} ${
                     activeRunId === run.id
                       ? "bg-[#141D18] text-white"
                       : "text-[#9AA8A0] hover:bg-[#101813] hover:text-white"
@@ -528,7 +634,7 @@ export default function Home() {
                   <div className="min-w-0 pr-2 text-left">
                     <span className="block truncate">{run.name}</span>
                     {run.battleSummary && (
-                      <span className="block text-[10px] text-[#6E8578]">
+                      <span className="block text-[10px] text-[#7D8C84]">
                         Live {run.battleSummary.optimizedPassCount}/
                         {run.battleSummary.total}
                       </span>
@@ -557,7 +663,7 @@ export default function Home() {
               aria-label="Prompt title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="bg-transparent text-sm font-bold text-white outline-none"
+              className={`rounded bg-transparent px-1 text-sm font-bold text-white ${FOCUS_RING}`}
             />
             <p className="mt-0.5 text-xs text-[#7D8C84]">
               {wordCount} words · ~{estTokens} tokens · Static Lint{" "}
@@ -573,7 +679,7 @@ export default function Home() {
               aria-label="Target runtime environment"
               value={targetEnv}
               onChange={(e) => setTargetEnv(e.target.value as TargetEnvironment)}
-              className="rounded-lg border border-[#25322B] bg-[#111814] px-2.5 py-2 text-xs font-medium text-[#D2DCD6] outline-none hover:border-[#35473D]"
+              className={`rounded-lg border border-[#25322B] bg-[#111814] px-2.5 py-2 text-xs font-medium text-[#D2DCD6] hover:border-[#35473D] ${FOCUS_RING}`}
             >
               <option value="auto">Target: Auto</option>
               <option value="chat">Target: Chat Model</option>
@@ -582,10 +688,11 @@ export default function Home() {
             </select>
 
             <button
+              ref={compareTriggerRef}
               type="button"
               disabled={!result}
               onClick={() => setCompareOpen(true)}
-              className="rounded-lg border border-[#25322B] bg-[#111814] px-3.5 py-2 text-xs font-medium text-[#D2DCD6] transition hover:border-[#35473D] hover:bg-[#16201A] disabled:cursor-not-allowed disabled:opacity-40"
+              className={`rounded-lg border border-[#25322B] bg-[#111814] px-3.5 py-2 text-xs font-medium text-[#D2DCD6] transition hover:border-[#35473D] hover:bg-[#16201A] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
             >
               Diff &amp; Compare
             </button>
@@ -593,7 +700,7 @@ export default function Home() {
               type="button"
               disabled={loading || prompt.trim().length < 5}
               onClick={() => runAnalysis()}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:cursor-not-allowed disabled:opacity-40"
+              className={`inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
             >
               {loading && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -610,30 +717,50 @@ export default function Home() {
           className="flex items-center gap-6 border-b border-[#1A241E] px-6"
         >
           {[
-            { id: "audit", label: "1 Audit" },
+            { id: "audit" as const, label: "1 Audit" },
             {
-              id: "rewrite",
+              id: "rewrite" as const,
               label:
                 errorFlagCount > 0
                   ? `2 Rewrite (${errorFlagCount} flag${errorFlagCount > 1 ? "s" : ""})`
                   : "2 Rewrite",
             },
             {
-              id: "stress",
+              id: "stress" as const,
               label: battleResult
                 ? `3 Arena (Live ${battleResult.optimizedPassCount}/${battleResult.results.length})`
                 : "3 Arena & Stress-test",
             },
-          ].map((tab) => {
+          ].map((tab, idx) => {
             const selected = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`tab-${tab.id}`}
                 role="tab"
                 aria-selected={selected}
+                aria-controls={`panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
                 type="button"
-                onClick={() => setActiveTab(tab.id as "audit" | "rewrite" | "stress")}
-                className={`relative py-3.5 text-xs font-semibold transition ${
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => {
+                  let nextIdx = -1;
+                  if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
+                  else if (e.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = TABS.length - 1;
+                  if (nextIdx !== -1) {
+                    e.preventDefault();
+                    const nextTab = TABS[nextIdx];
+                    setActiveTab(nextTab);
+                    tabRefs.current[nextTab]?.focus();
+                  }
+                }}
+                className={`relative rounded-sm py-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
                   selected ? "text-white" : "text-[#7D8C84] hover:text-[#C4D0C9]"
                 }`}
               >
@@ -660,7 +787,12 @@ export default function Home() {
 
           {/* TAB 1: AUDIT */}
           {activeTab === "audit" && (
-            <div className="space-y-5">
+            <div
+              id="panel-audit"
+              role="tabpanel"
+              aria-labelledby="tab-audit"
+              className="space-y-5"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#7D8C84]">
                   {result && !isEditing
@@ -681,7 +813,7 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => setIsEditing((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#111814] px-2.5 py-1 text-[11px] font-medium text-[#B8C6BE] transition hover:text-white"
+                      className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#111814] px-2.5 py-1 text-[11px] font-medium text-[#B8C6BE] transition hover:text-white ${FOCUS_RING}`}
                     >
                       <Pencil className="h-3 w-3" aria-hidden="true" />
                       {isEditing ? "View highlights" : "Edit prompt"}
@@ -699,25 +831,50 @@ export default function Home() {
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     placeholder="Write or paste a system prompt to audit..."
-                    className="w-full resize-none bg-transparent font-mono text-sm leading-7 text-[#F0F5F2] outline-none placeholder:text-[#55635B]"
+                    className={`w-full resize-none rounded-md bg-transparent font-mono text-sm leading-7 text-[#F0F5F2] placeholder:text-[#7D8C84] ${FOCUS_RING}`}
                   />
                 ) : (
                   <div className="whitespace-pre-wrap font-mono text-sm leading-8 text-[#E8EFEA]">
                     {highlightedSegments.map((seg, idx) => {
                       if (!seg.highlight) return <span key={idx}>{seg.text}</span>;
                       const isMissing = seg.highlight.category === "missing";
+                      const tipId = `hl-${idx}`;
+                      const isDismissed = dismissedTooltip === tipId;
                       return (
                         <span
                           key={idx}
                           tabIndex={0}
-                          className={`group relative cursor-help rounded-sm px-1 py-0.5 outline-none focus:ring-1 focus:ring-[#4AE396] ${
+                          aria-describedby={`tip-${tipId}`}
+                          onFocus={() => setDismissedTooltip(null)}
+                          onBlur={() =>
+                            setDismissedTooltip((prev) => (prev === tipId ? null : prev))
+                          }
+                          onMouseEnter={() => setDismissedTooltip(null)}
+                          onMouseLeave={() =>
+                            setDismissedTooltip((prev) => (prev === tipId ? null : prev))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              e.stopPropagation();
+                              setDismissedTooltip(tipId);
+                            }
+                          }}
+                          className={`group relative cursor-help rounded-sm px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#4AE396] ${
                             isMissing
                               ? "border-b-2 border-[#E06C65] bg-[#E06C65]/20 text-[#F9D0CE]"
                               : "border-b-2 border-[#E5A33E] bg-[#E5A33E]/20 text-[#FDE6BD]"
                           }`}
                         >
                           {seg.text}
-                          <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 hidden w-64 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2.5 font-sans text-[11px] leading-relaxed text-[#E2ECE6] shadow-xl group-hover:block group-focus:block">
+                          <span
+                            id={`tip-${tipId}`}
+                            role="tooltip"
+                            className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2.5 font-sans text-[11px] leading-relaxed text-[#E2ECE6] shadow-xl ${
+                              isDismissed
+                                ? "hidden"
+                                : "hidden group-hover:block group-focus:block"
+                            }`}
+                          >
                             <span
                               className={`mb-1 block text-[10px] font-bold uppercase tracking-wider ${
                                 isMissing ? "text-[#E06C65]" : "text-[#E5A33E]"
@@ -816,7 +973,12 @@ export default function Home() {
 
           {/* TAB 2: REWRITE */}
           {activeTab === "rewrite" && (
-            <div className="space-y-5">
+            <div
+              id="panel-rewrite"
+              role="tabpanel"
+              aria-labelledby="tab-rewrite"
+              className="space-y-5"
+            >
               {!result ? (
                 <p className="text-xs text-[#7D8C84]">
                   Click Run Audit to generate the preservation-checked rewrite.
@@ -959,7 +1121,7 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={handleDownloadPromptfoo}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[#2B5A42] bg-[#12261C] px-2.5 py-1 text-xs font-medium text-[#4AE396] transition hover:bg-[#193527]"
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#2B5A42] bg-[#12261C] px-2.5 py-1 text-xs font-medium text-[#4AE396] transition hover:bg-[#193527] ${FOCUS_RING}`}
                         >
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           promptfoo.yaml
@@ -972,7 +1134,7 @@ export default function Home() {
                               "sdk"
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white"
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white ${FOCUS_RING}`}
                         >
                           {copiedMode === "sdk" ? (
                             <>
@@ -994,7 +1156,7 @@ export default function Home() {
                           onClick={() =>
                             handleCopy(result.architect.optimizedPrompt, "prompt")
                           }
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white"
+                          className={`inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white ${FOCUS_RING}`}
                         >
                           {copiedMode === "prompt" ? (
                             <>
@@ -1087,7 +1249,12 @@ export default function Home() {
 
           {/* TAB 3: LIVE ADVERSARIAL ARENA & STRESS-TEST */}
           {activeTab === "stress" && (
-            <div className="space-y-4">
+            <div
+              id="panel-stress"
+              role="tabpanel"
+              aria-labelledby="tab-stress"
+              className="space-y-4"
+            >
               {!result ? (
                 <p className="text-xs text-[#7D8C84]">
                   Click Run Audit to generate domain-specific attacks, then launch a Live
@@ -1158,12 +1325,17 @@ export default function Home() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="sr-only" aria-live="polite">
+                        {battleLoading
+                          ? battleProgress || "Executing Live Battle..."
+                          : ""}
+                      </span>
                       {battleResult && liveV2Failures > 0 && (
                         <button
                           type="button"
                           disabled={loading}
                           onClick={handlePatchBattleFailures}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#7A5423] bg-[#291D0F] px-3.5 py-2 text-xs font-bold text-[#F5C06B] transition hover:bg-[#362614] disabled:opacity-40"
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-[#7A5423] bg-[#291D0F] px-3.5 py-2 text-xs font-bold text-[#F5C06B] transition hover:bg-[#362614] disabled:opacity-40 ${FOCUS_RING}`}
                         >
                           <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
                           Auto-Patch {liveV2Failures} Failure
@@ -1175,7 +1347,7 @@ export default function Home() {
                           type="button"
                           disabled={battleLoading}
                           onClick={() => runLiveBattle(savedSuiteForFamily)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#25322B] bg-[#111814] px-3 py-2 text-xs font-semibold text-[#C8D4CD] transition hover:border-[#35473D] hover:text-white disabled:opacity-45"
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-[#25322B] bg-[#111814] px-3 py-2 text-xs font-semibold text-[#C8D4CD] transition hover:border-[#35473D] hover:text-white disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           <History className="h-3.5 w-3.5" aria-hidden="true" />
                           Run Saved Suite ({savedSuiteForFamily.length})
@@ -1185,7 +1357,7 @@ export default function Home() {
                         type="button"
                         disabled={battleLoading}
                         onClick={() => runLiveBattle()}
-                        className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:opacity-45"
+                        className={`inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:opacity-45 ${FOCUS_RING}`}
                       >
                         {battleLoading ? (
                           <>
@@ -1394,7 +1566,10 @@ export default function Home() {
         className="flex w-full shrink-0 flex-col bg-[#0B100D] p-5 lg:w-[340px] lg:overflow-hidden"
       >
         {loading ? (
-          <div className="flex flex-1 flex-col items-center justify-center text-center">
+          <div
+            aria-live="polite"
+            className="flex flex-1 flex-col items-center justify-center text-center"
+          >
             <Loader2
               className="h-6 w-6 animate-spin text-[#4AE396]"
               aria-hidden="true"
@@ -1410,7 +1585,7 @@ export default function Home() {
           <div className="flex flex-1 flex-col justify-center text-center">
             <p className="text-3xl font-bold tabular-nums text-white">
               <span className={scoreColor(liveLint.score)}>{liveLint.score}</span>
-              <span className="text-sm font-normal text-[#5A6961]">/100</span>
+              <span className="text-sm font-normal text-[#8D9C94]">/100</span>
             </p>
             <p className="mt-1 text-xs font-semibold text-white">
               Static Lint Score (Pre-Audit)
@@ -1487,31 +1662,57 @@ export default function Home() {
                 { label: "Format", data: result.audit.rubric.outputFormat },
                 { label: "Failures", data: result.audit.rubric.failureHandling },
                 { label: "Security", data: result.audit.rubric.injectionResistance },
-              ].map((tile) => (
-                <div
-                  key={tile.label}
-                  tabIndex={0}
-                  title={tile.data.reason}
-                  className="group relative cursor-help rounded-lg border border-[#1A241E] bg-[#111814] py-2 text-center outline-none focus:border-[#4AE396]"
-                >
-                  <p
-                    className={`text-sm font-bold tabular-nums ${rubricTileColor(
-                      tile.data.score
-                    )}`}
+              ].map((tile) => {
+                const tipId = `rubric-${tile.label}`;
+                const isDismissed = dismissedTooltip === tipId;
+                return (
+                  <div
+                    key={tile.label}
+                    tabIndex={0}
+                    aria-describedby={tile.data.reason ? `tip-${tipId}` : undefined}
+                    onFocus={() => setDismissedTooltip(null)}
+                    onBlur={() =>
+                      setDismissedTooltip((prev) => (prev === tipId ? null : prev))
+                    }
+                    onMouseEnter={() => setDismissedTooltip(null)}
+                    onMouseLeave={() =>
+                      setDismissedTooltip((prev) => (prev === tipId ? null : prev))
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setDismissedTooltip(tipId);
+                      }
+                    }}
+                    className={`group relative cursor-help rounded-lg border border-[#1A241E] bg-[#111814] py-2 text-center ${FOCUS_RING}`}
                   >
-                    {tile.data.score}
-                    <span className="text-[10px] font-normal text-[#5A6961]">/5</span>
-                  </p>
-                  <p className="mt-0.5 text-[10px] font-medium text-[#7D8C84]">
-                    {tile.label}
-                  </p>
-                  {tile.data.reason && (
-                    <span className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 hidden w-48 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2 text-left text-[10px] leading-relaxed text-[#D8E5DD] shadow-xl group-hover:block group-focus:block">
-                      {tile.data.reason}
-                    </span>
-                  )}
-                </div>
-              ))}
+                    <p
+                      className={`text-sm font-bold tabular-nums ${rubricTileColor(
+                        tile.data.score
+                      )}`}
+                    >
+                      {tile.data.score}
+                      <span className="text-[10px] font-normal text-[#8D9C94]">/5</span>
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-medium text-[#7D8C84]">
+                      {tile.label}
+                    </p>
+                    {tile.data.reason && (
+                      <span
+                        id={`tip-${tipId}`}
+                        role="tooltip"
+                        className={`pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 w-48 -translate-x-1/2 rounded-lg border border-[#2B3B31] bg-[#131C17] p-2 text-left text-[10px] leading-relaxed text-[#D8E5DD] shadow-xl ${
+                          isDismissed
+                            ? "hidden"
+                            : "hidden group-hover:block group-focus:block"
+                        }`}
+                      >
+                        {tile.data.reason}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* SUGGESTED FIXES */}
@@ -1534,9 +1735,9 @@ export default function Home() {
                       type="button"
                       disabled={isApplied}
                       onClick={() => handleApplyFix(idx, fix)}
-                      className={`mt-3 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`mt-3 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${FOCUS_RING} ${
                         isApplied
-                          ? "border-[#25322B] bg-[#16201A] text-[#6D7D74]"
+                          ? "border-[#25322B] bg-[#16201A] text-[#8D9C94]"
                           : "border-[#2B5A42] bg-[#12261C] text-[#4AE396] hover:bg-[#193527]"
                       }`}
                     >
@@ -1552,7 +1753,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={handleApplyAllAndRescore}
-                className="w-full rounded-xl bg-[#EEF2EF] py-3 text-xs font-bold text-[#090F0B] transition hover:bg-white"
+                className={`w-full rounded-xl bg-[#EEF2EF] py-3 text-xs font-bold text-[#090F0B] transition hover:bg-white ${FOCUS_RING}`}
               >
                 Apply all and re-score
               </button>
@@ -1566,20 +1767,21 @@ export default function Home() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Diff and Compare Versions for ${title}`}
+          aria-labelledby="compare-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
           <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[#223028] bg-[#0D1410] shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A241E] px-5 py-3.5">
               <div className="flex items-center gap-3">
-                <span className="text-sm font-bold text-white">
+                <h2 id="compare-dialog-title" className="text-sm font-bold text-white">
                   Diff &amp; Compare — {title}
-                </span>
+                </h2>
                 <div className="flex rounded-lg border border-[#1E2A23] bg-[#090E0B] p-0.5 text-[11px]">
                   <button
                     type="button"
+                    aria-pressed={compareMode === "diff"}
                     onClick={() => setCompareMode("diff")}
-                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${FOCUS_RING} ${
                       compareMode === "diff"
                         ? "bg-[#18261E] text-[#4AE396]"
                         : "text-[#7D8C84] hover:text-white"
@@ -1589,8 +1791,9 @@ export default function Home() {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={compareMode === "split"}
                     onClick={() => setCompareMode("split")}
-                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${FOCUS_RING} ${
                       compareMode === "split"
                         ? "bg-[#18261E] text-[#4AE396]"
                         : "text-[#7D8C84] hover:text-white"
@@ -1601,10 +1804,11 @@ export default function Home() {
                 </div>
               </div>
               <button
+                ref={modalCloseRef}
                 type="button"
                 aria-label="Close comparison dialog"
                 onClick={() => setCompareOpen(false)}
-                className="rounded-md p-1 text-[#7D8C84] hover:bg-[#16201A] hover:text-white"
+                className={`rounded-md p-1 text-[#7D8C84] hover:bg-[#16201A] hover:text-white ${FOCUS_RING}`}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
