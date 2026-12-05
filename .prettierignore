@@ -1,0 +1,6 @@
+package-lock.json
+.next
+out
+build
+node_modules
+.env*
