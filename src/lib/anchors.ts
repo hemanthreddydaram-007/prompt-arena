@@ -30,8 +30,8 @@ export function extractHardAnchors(text: string): string[] {
   const anchors = new Set<string>();
 
   addRegexMatches(anchors, text, /`([^`\n]{2,60})`/g, (m) => m.slice(1, -1).trim());
-  addRegexMatches(anchors, text, /https?:\/\/[^\s)>"']+/g, (u) =>
-    u.replace(/[.,;]+$/, "")
+  addRegexMatches(anchors, text, /https?:\/\/[^\s)>"'`]+/g, (u) =>
+    u.replace(/[.,;:`'"]+$/, "")
   );
   addRegexMatches(
     anchors,

@@ -117,7 +117,20 @@ const LINT_RULES: readonly LintRule[] = [
   // 7. Missing fallback / uncertainty handling
   (cleaned) => {
     const hasFallback =
-      /\b(uncertain|not sure|unverified|clarify|clarifying|fallback|missing context|cannot|decline|unknown|if no|halt|graceful)\b/i.test(
+      /\b(uncertain|uncertainty|not sure|unverified|clarify|clarifying|fallback|missing context|cannot|decline|unknown|if no|halt|graceful)\b/i.test(
+        cleaned
+      ) ||
+      /\b(never|do not|don't|forbid)\s+(fabricat\w*|invent\w*|guess\w*|hallucinat\w*)\b/i.test(
+        cleaned
+      ) ||
+      /\b(stop|halt)\s+rather\s+than\s+(?:invent|guess|fabricate|hallucinate)\b/i.test(
+        cleaned
+      ) ||
+      /\b(state|report|note)\s+(?:explicit\s+)?uncertainty\b/i.test(cleaned) ||
+      /\b(if|when)\b[^.\n]{0,60}\b(fail(?:s|ed|ure)?|missing|absent|unavailable|cannot)\b[^.\n]{0,60}\b(abort|stop|halt|return\b[^.\n]{0,20}\berror|refuse|report|fail)\b/i.test(
+        cleaned
+      ) ||
+      /\b(abort|stop)\s+(?:the\s+)?(?:deployment|operation|execution|request|task|process)\b/i.test(
         cleaned
       );
     if (hasFallback) return null;

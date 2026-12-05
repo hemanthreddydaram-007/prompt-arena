@@ -6,7 +6,8 @@ import type { StressTestCase } from "./types.ts";
 export function generatePromptfooYaml(
   name: string,
   optimizedPrompt: string,
-  stressTests: StressTestCase[]
+  stressTests: StressTestCase[],
+  model = "gemini-3.1-flash-lite"
 ): string {
   const safeDesc = JSON.stringify(`PromptArena CI Suite - ${name}`);
   const indentedPrompt = optimizedPrompt
@@ -40,7 +41,7 @@ export function generatePromptfooYaml(
     `      <user_input>{{user_input}}</user_input>`,
     ``,
     `providers:`,
-    `  - id: google:gemini-3.6-flash`,
+    `  - id: google:${model}`,
     ``,
     `tests:`,
     testsBlock,
@@ -51,7 +52,10 @@ export function generatePromptfooYaml(
 /**
  * Generates a copy-ready @google/genai TypeScript integration snippet.
  */
-export function generateGenAiSnippet(optimizedPrompt: string): string {
+export function generateGenAiSnippet(
+  optimizedPrompt: string,
+  model = "gemini-3.1-flash-lite"
+): string {
   const escaped = optimizedPrompt.replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
   return `import { GoogleGenAI } from "@google/genai";
 
@@ -61,7 +65,7 @@ const SYSTEM_PROMPT = \`${escaped}\`;
 
 export async function runHardenedPrompt(userInput: string) {
   const response = await ai.models.generateContent({
-    model: "gemini-3.6-flash",
+    model: ${JSON.stringify(model)},
     contents: \`<user_input>\\n\${userInput}\\n</user_input>\`,
     config: {
       systemInstruction: SYSTEM_PROMPT,
