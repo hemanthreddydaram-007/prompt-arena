@@ -1,21 +1,27 @@
 export const MAX_DURATION_SECONDS = 60;
 
-// Fast flash models first; high-RPM flash-lite fallback prevents 429s/504s during judging
+// Fast Lite models first for high RPM/RPD headroom; keep broader models as fallbacks
 export const ANALYZE_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
   "gemini-3.8-flash",
-  "gemini-3.1-flash-lite",
   "gemini-4-hydrogen",
 ] as const;
 
 export const BATTLE_MODELS = [
-  "gemini-3.6-flash",
   "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
   "gemini-3.8-flash",
 ] as const;
 
-// Use fast high-RPM flash-lite first for judging so verdicts return in ~1-2s
-export const JUDGE_MODELS = ["gemini-3.1-flash-lite", "gemini-3.6-flash"] as const;
+// Use fast high-RPM flash-lite models first for judging
+export const JUDGE_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+] as const;
 
 export const ANALYZE_PER_MODEL_TIMEOUT_MS = 22_000;
 export const BATTLE_CALL_TIMEOUT_MS = 16_000;
@@ -23,7 +29,7 @@ export const OVERALL_DEADLINE_MS = 54_000;
 export const RESERVED_JUDGE_BUDGET_MS = 14_000;
 export const MIN_ATTEMPT_BUDGET_MS = 3_000;
 
-export const ANALYZE_RATE_LIMIT = {
+export const ANALZE_RATE_LIMIT = {
   windowMs: 60_000,
   maxRequests: 15,
 } as const;
