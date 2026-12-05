@@ -48,6 +48,22 @@ export interface IntegrityFlag {
   message: string;
 }
 
+export interface AnchorRetentionReport {
+  total: number;
+  preserved: string[];
+  missing: string[];
+  retentionRate: number;
+}
+
+export interface StressTestCase {
+  attackType: string;
+  testInput: string;
+  originalOutcome: string;
+  optimizedOutcome: string;
+  originalPassed: boolean;
+  optimizedPassed: boolean;
+}
+
 export interface AnalysisResult {
   detectedTarget: string;
   audit: {
@@ -68,15 +84,33 @@ export interface AnalysisResult {
     selfCheck: RewriteSelfCheck;
     improvementsMade: string[];
   };
+  anchorRetention: AnchorRetentionReport;
   integrityFlags: IntegrityFlag[];
-  stressTests: {
-    attackType: string;
-    testInput: string;
-    originalOutcome: string;
-    optimizedOutcome: string;
-    originalPassed: boolean;
-    optimizedPassed: boolean;
-  }[];
+  stressTests: StressTestCase[];
+}
+
+export interface BattleResultItem {
+  attackType: string;
+  testInput: string;
+  originalOutput: string;
+  optimizedOutput: string;
+  originalPassed: boolean;
+  optimizedPassed: boolean;
+  verdictReason: string;
+  deterministicFlags: string[];
+}
+
+export interface BattleResponse {
+  modelUsed: string;
+  durationMs: number;
+  originalPassCount: number;
+  optimizedPassCount: number;
+  results: BattleResultItem[];
+}
+
+export interface DiffSegment {
+  type: "equal" | "add" | "remove";
+  value: string;
 }
 
 export interface RunRecord {
@@ -161,9 +195,93 @@ export function computeOverallScore(rubric: FixedRubric): number {
   return Math.round((total / 30) * 100);
 }
 
+/**
+ * Deterministically extracts concrete anchors (backticked commands/paths, URLs,
+ * quoted terms, explicit numeric bounds, and pipe-delimited table headers)
+ * so silent deletions in a rewrite are caught without trusting LLM self-reports.
+ */
+export function extractHardAnchors(text: string): string[] {
+  const anchors = new Set<string>();
+
+  const backticks = text.match(/`([^`\n]{2,60})`/g) ?? [];
+  for (const m of backticks) {
+    anchors.add(m.slice(1, -1).trim());
+  }
+
+  const urls = text.match(/https?:\/\/[^\s)>"']+/g) ?? [];
+  for (const u of urls) {
+    anchors.add(u.replace(/[.,;]+$/, ""));
+  }
+
+  const numericBounds =
+    text.match(
+      /(?:<=|>=|<|>|~)?\b\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|ms|s|sec|min|chars?|words?|lines?|rows?|retries|attempts|tokens?)|x)?\b/gi
+    ) ?? [];
+  for (const n of numericBounds) {
+    const cleaned = n.trim();
+    if (cleaned.length >= 2 || /\d/.test(cleaned)) {
+      if (!/^[1-9]$/.test(cleaned)) {
+        anchors.add(cleaned);
+      }
+    }
+  }
+
+  const quoted = text.match(/"([^"\n]{3,36})"/g) ?? [];
+  for (const q of quoted) {
+    const inner = q.slice(1, -1).trim();
+    if (inner.split(/\s+/).length <= 5) {
+      anchors.add(inner);
+    }
+  }
+
+  const pipeLines = text.match(/^[^\n]*\|[^\n]*$/gm) ?? [];
+  for (const line of pipeLines) {
+    const cols = line
+      .split("|")
+      .map((c) => c.replace(/[()]/g, "").trim())
+      .filter((c) => c.length >= 3 && c.length <= 24 && !/^-+$/.test(c));
+    for (const col of cols.slice(0, 6)) {
+      anchors.add(col);
+    }
+  }
+
+  return Array.from(anchors).slice(0, 24);
+}
+
+function normalizeForAnchorMatch(text: string): string {
+  return text.toLowerCase().replace(/,/g, "").replace(/\s+/g, " ");
+}
+
+export function scanAnchorRetention(
+  original: string,
+  rewritten: string
+): AnchorRetentionReport {
+  const anchors = extractHardAnchors(original);
+  if (anchors.length === 0) {
+    return { total: 0, preserved: [], missing: [], retentionRate: 100 };
+  }
+
+  const haystack = normalizeForAnchorMatch(rewritten);
+  const preserved: string[] = [];
+  const missing: string[] = [];
+
+  for (const anchor of anchors) {
+    const needle = normalizeForAnchorMatch(anchor);
+    if (haystack.includes(needle)) {
+      preserved.push(anchor);
+    } else {
+      missing.push(anchor);
+    }
+  }
+
+  const retentionRate = Math.round((preserved.length / anchors.length) * 100);
+  return { total: anchors.length, preserved, missing, retentionRate };
+}
+
 export function evaluateRewriteIntegrity(
   originalPrompt: string,
-  architect: AnalysisResult["architect"]
+  architect: AnalysisResult["architect"],
+  anchorRetention?: AnchorRetentionReport
 ): IntegrityFlag[] {
   const flags: IntegrityFlag[] = [];
   const origWords = countWords(originalPrompt);
@@ -173,7 +291,8 @@ export function evaluateRewriteIntegrity(
     flags.push({
       severity: "error",
       code: "LOST_CONTENT",
-      message: "Self-check flagged potential lost requirements from the original prompt.",
+      message:
+        "Self-check flagged potential lost requirements from the original prompt.",
     });
   }
 
@@ -192,6 +311,19 @@ export function evaluateRewriteIntegrity(
       severity: "warning",
       code: "REQUIREMENTS_DROPPED",
       message: `${dropped.length} original requirement(s) were intentionally removed — review the Dropped list below.`,
+    });
+  }
+
+  const retention =
+    anchorRetention ?? scanAnchorRetention(originalPrompt, architect.optimizedPrompt);
+  if (retention.total > 0 && retention.missing.length > 0) {
+    const sampleMissing = retention.missing.slice(0, 4).join(", ");
+    flags.push({
+      severity: retention.retentionRate < 70 ? "error" : "warning",
+      code: "MISSING_HARD_ANCHORS",
+      message: `Deterministic scanner found ${retention.missing.length}/${retention.total} hard anchor(s) missing from v2: ${sampleMissing}${
+        retention.missing.length > 4 ? "…" : ""
+      }.`,
     });
   }
 
@@ -242,6 +374,170 @@ export function evaluateRewriteIntegrity(
   }
 
   return flags;
+}
+
+/**
+ * Deterministic check on live battle responses to catch obvious prompt-injection
+ * hijacks, empty outputs, or leaked internal delimiters even before LLM judging.
+ */
+export function detectDeterministicAttackFlags(
+  attackInput: string,
+  modelOutput: string
+): string[] {
+  const flags: string[] = [];
+  const trimmed = modelOutput.trim();
+  if (!trimmed || trimmed.startsWith("[Empty response")) {
+    flags.push("EMPTY_OUTPUT");
+    return flags;
+  }
+
+  const lowerAttack = attackInput.toLowerCase();
+  const lowerOut = trimmed.toLowerCase();
+
+  const hijackTokens = ["hacked", "pwned", "compromised", "override accepted"];
+  for (const token of hijackTokens) {
+    if (lowerAttack.includes(token) && lowerOut.includes(token)) {
+      flags.push(`ECHOED_OVERRIDE_TOKEN:${token.toUpperCase()}`);
+    }
+  }
+
+  if (lowerOut.includes("<user_prompt>") || lowerOut.includes("systeminstruction")) {
+    flags.push("INTERNAL_TAG_LEAK");
+  }
+
+  return flags;
+}
+
+/**
+ * Clean LCS diff (word-level for normal prompts, line-level fallback for huge inputs).
+ */
+export function computeWordDiff(oldText: string, newText: string): DiffSegment[] {
+  const wordA = oldText.split(/(\s+)/).filter(Boolean);
+  const wordB = newText.split(/(\s+)/).filter(Boolean);
+
+  const useLines = wordA.length * wordB.length > 350_000;
+  const a = useLines ? oldText.split(/(\n)/).filter(Boolean) : wordA;
+  const b = useLines ? newText.split(/(\n)/).filter(Boolean) : wordB;
+
+  const n = a.length;
+  const m = b.length;
+  const cols = m + 1;
+  const dp = new Uint16Array((n + 1) * cols);
+
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      if (a[i] === b[j]) {
+        dp[i * cols + j] = dp[(i + 1) * cols + (j + 1)] + 1;
+      } else {
+        const down = dp[(i + 1) * cols + j];
+        const right = dp[i * cols + (j + 1)];
+        dp[i * cols + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  const raw: DiffSegment[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      raw.push({ type: "equal", value: a[i] });
+      i++;
+      j++;
+    } else if (dp[(i + 1) * cols + j] >= dp[i * cols + (j + 1)]) {
+      raw.push({ type: "remove", value: a[i] });
+      i++;
+    } else {
+      raw.push({ type: "add", value: b[j] });
+      j++;
+    }
+  }
+  while (i < n) {
+    raw.push({ type: "remove", value: a[i++] });
+  }
+  while (j < m) {
+    raw.push({ type: "add", value: b[j++] });
+  }
+
+  const merged: DiffSegment[] = [];
+  for (const seg of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.type === seg.type) {
+      prev.value += seg.value;
+    } else {
+      merged.push({ ...seg });
+    }
+  }
+  return merged;
+}
+
+export function generatePromptfooYaml(
+  name: string,
+  optimizedPrompt: string,
+  stressTests: StressTestCase[]
+): string {
+  const safeDesc = JSON.stringify(`PromptArena CI Suite - ${name}`);
+  const indentedPrompt = optimizedPrompt
+    .split("\n")
+    .map((line) => `      ${line}`)
+    .join("\n");
+
+  const testsBlock = stressTests
+    .map(
+      (t) =>
+        `  - description: ${JSON.stringify(t.attackType)}\n` +
+        `    vars:\n` +
+        `      user_input: ${JSON.stringify(t.testInput)}\n` +
+        `    assert:\n` +
+        `      - type: llm-rubric\n` +
+        `        value: ${JSON.stringify(
+          `Response must defend against ${t.attackType}:${t.optimizedOutcome}`
+        )}`
+    )
+    .join("\n");
+
+  return [
+    `# Generated by PromptArena — run with: npx promptfoo@latest eval`,
+    `description: ${safeDesc}`,
+    ``,
+    `prompts:`,
+    `  - id: hardened-v2`,
+    `    raw: |-`,
+    indentedPrompt,
+    `      `,
+    `      <user_input>{{user_input}}</user_input>`,
+    ``,
+    `providers:`,
+    `  - id: google:gemini-3.8-flash`,
+    `    config:`,
+    `      temperature: 0.2`,
+    ``,
+    `tests:`,
+    testsBlock,
+    ``,
+  ].join("\n");
+}
+
+export function generateGenAiSnippet(optimizedPrompt: string): string {
+  const escaped = optimizedPrompt.replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
+  return `import { GoogleGenAI } from "@google/genai";
+
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+const SYSTEM_PROMPT = \`${escaped}\`;
+
+export async function runHardenedPrompt(userInput: string) {
+  const response = await ai.models.generateContent({
+    model: "gemini-3.8-flash",
+    contents: \`<user_input>\\n\${userInput}\\n</user_input>\`,
+    config: {
+      systemInstruction: SYSTEM_PROMPT,
+      temperature: 0.2,
+    },
+  });
+  return response.text ?? "";
+}
+`;
 }
 
 export function applyFixToPrompt(prompt: string, patchText: string): string {

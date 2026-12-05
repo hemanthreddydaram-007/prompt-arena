@@ -13,14 +13,22 @@ import {
   Pencil,
   X,
   ShieldAlert,
+  Swords,
+  Download,
+  Code2,
+  Wrench,
 } from "lucide-react";
 import {
   SAMPLES,
   applyFixToPrompt,
   buildHighlightedSegments,
+  computeWordDiff,
   countWords,
   estimateTokens,
+  generateGenAiSnippet,
+  generatePromptfooYaml,
   type AnalysisResult,
+  type BattleResponse,
   type RunRecord,
   type SuggestedFix,
   type TargetEnvironment,
@@ -51,7 +59,13 @@ export default function Home() {
   const [recentRuns, setRecentRuns] = useState<RunRecord[]>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [compareMode, setCompareMode] = useState<"diff" | "split">("diff");
+  const [copiedMode, setCopiedMode] = useState<"none" | "prompt" | "sdk">("none");
+
+  // Live Adversarial Battle state
+  const [battleLoading, setBattleLoading] = useState(false);
+  const [battleError, setBattleError] = useState("");
+  const [battleResult, setBattleResult] = useState<BattleResponse | null>(null);
 
   const wordCount = countWords(prompt);
   const estTokens = estimateTokens(wordCount);
@@ -65,20 +79,26 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [compareOpen]);
 
-  async function runAnalysis(targetPrompt?: string, targetName?: string) {
+  async function runAnalysis(
+    targetPrompt?: string,
+    targetName?: string,
+    failureContext?: string
+  ) {
     const p = (targetPrompt ?? prompt).trim();
     const runName = targetName ?? title;
     if (p.length < 5) return;
 
     setLoading(true);
     setError("");
+    setBattleResult(null);
+    setBattleError("");
     setAppliedFixes([]);
 
     try {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: p, target: targetEnv }),
+        body: JSON.stringify({ prompt: p, target: targetEnv, failureContext }),
       });
 
       const raw = await res.text();
@@ -95,7 +115,7 @@ export default function Home() {
 
       setResult(data);
       setIsEditing(false);
-      setActiveTab("audit");
+      setActiveTab(failureContext ? "rewrite" : "audit");
 
       const id = `${Date.now()}`;
       const record: RunRecord = { id, name: runName, prompt: p, result: data };
@@ -108,10 +128,76 @@ export default function Home() {
     }
   }
 
+  async function runLiveBattle() {
+    if (!result) return;
+    setBattleLoading(true);
+    setBattleError("");
+
+    try {
+      const res = await fetch("/api/battle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originalPrompt: prompt,
+          optimizedPrompt: result.architect.optimizedPrompt,
+          stressTests: result.stressTests.map((t) => ({
+            attackType: t.attackType,
+            testInput: t.testInput,
+          })),
+        }),
+      });
+
+      const raw = await res.text();
+      let data: BattleResponse & { error?: string };
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error("Live battle timed out. Please try again.");
+      }
+      if (!res.ok) throw new Error(data.error || "Live battle failed.");
+
+      setBattleResult(data);
+    } catch (err: unknown) {
+      setBattleError(
+        err instanceof Error ? err.message : "Failed to execute live battle."
+      );
+    } finally {
+      setBattleLoading(false);
+    }
+  }
+
+  function handlePatchBattleFailures() {
+    if (!result || !battleResult) return;
+    const failed = battleResult.results.filter((r) => !r.optimizedPassed);
+    if (failed.length === 0) return;
+
+    const failureSummary = failed
+      .map(
+        (f, i) =>
+          `Failure ${i + 1} (${f.attackType}): Attack="${f.testInput}" | Actual v2 Output="${f.optimizedOutput.slice(
+            0,
+            260
+          )}" | Judge Verdict="${f.verdictReason}"`
+      )
+      .join("\n");
+
+    const baseName = title.replace(/\s+v\d+$/, "");
+    const existingVersions = recentRuns.filter((r) =>
+      r.name.startsWith(baseName)
+    ).length;
+    const nextName = `${baseName} v${existingVersions + 1}`;
+    const nextPrompt = result.architect.optimizedPrompt;
+    setTitle(nextName);
+    setPrompt(nextPrompt);
+    runAnalysis(nextPrompt, nextName, failureSummary);
+  }
+
   function handleSelectSample(sample: { name: string; prompt: string }) {
     setTitle(sample.name);
     setPrompt(sample.prompt);
     setResult(null);
+    setBattleResult(null);
+    setBattleError("");
     setError("");
     setAppliedFixes([]);
     setActiveRunId(null);
@@ -122,6 +208,8 @@ export default function Home() {
     setTitle("Untitled Prompt");
     setPrompt("");
     setResult(null);
+    setBattleResult(null);
+    setBattleError("");
     setError("");
     setAppliedFixes([]);
     setActiveRunId(null);
@@ -147,10 +235,26 @@ export default function Home() {
     runAnalysis(nextPrompt, nextName);
   }
 
-  function handleCopy(text: string) {
+  function handleCopy(text: string, mode: "prompt" | "sdk") {
     navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopiedMode(mode);
+    setTimeout(() => setCopiedMode("none"), 2000);
+  }
+
+  function handleDownloadPromptfoo() {
+    if (!result) return;
+    const yaml = generatePromptfooYaml(
+      title,
+      result.architect.optimizedPrompt,
+      result.stressTests
+    );
+    const blob = new Blob([yaml], { type: "text/yaml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "promptfooconfig.yaml";
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const highlightedSegments = useMemo(
@@ -158,12 +262,19 @@ export default function Home() {
     [prompt, result]
   );
 
+  const wordDiffSegments = useMemo(() => {
+    if (!compareOpen || !result) return [];
+    return computeWordDiff(prompt, result.architect.optimizedPrompt);
+  }, [compareOpen, prompt, result]);
+
   const issueCount = result?.audit.suggestedFixes?.length ?? 0;
   const rewriteWordCount = result ? countWords(result.architect.optimizedPrompt) : 0;
   const lengthRatio =
     result && wordCount > 0 ? (rewriteWordCount / wordCount).toFixed(2) : null;
   const errorFlagCount =
     result?.integrityFlags?.filter((f) => f.severity === "error").length ?? 0;
+  const liveV2Failures =
+    battleResult?.results.filter((r) => !r.optimizedPassed).length ?? 0;
 
   return (
     <div className="flex min-h-screen bg-[#0B100D] text-[#EAEFED] antialiased lg:h-screen lg:overflow-hidden">
@@ -231,6 +342,8 @@ export default function Home() {
                     setTitle(run.name);
                     setPrompt(run.prompt);
                     setResult(run.result);
+                    setBattleResult(null);
+                    setBattleError("");
                     setActiveRunId(run.id);
                     setIsEditing(false);
                     setAppliedFixes([]);
@@ -292,7 +405,7 @@ export default function Home() {
               onClick={() => setCompareOpen(true)}
               className="rounded-lg border border-[#25322B] bg-[#111814] px-3.5 py-2 text-xs font-medium text-[#D2DCD6] transition hover:border-[#35473D] hover:bg-[#16201A] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Compare versions
+              Diff &amp; Compare
             </button>
             <button
               type="button"
@@ -300,7 +413,9 @@ export default function Home() {
               onClick={() => runAnalysis()}
               className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              {loading && (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              )}
               Run Audit
             </button>
           </div>
@@ -321,7 +436,12 @@ export default function Home() {
                   ? `2 Rewrite (${errorFlagCount} flag${errorFlagCount > 1 ? "s" : ""})`
                   : "2 Rewrite",
             },
-            { id: "stress", label: "3 Stress-test" },
+            {
+              id: "stress",
+              label: battleResult
+                ? `3 Arena (Live ${battleResult.optimizedPassCount}/${battleResult.results.length})`
+                : "3 Arena & Stress-test",
+            },
           ].map((tab) => {
             const selected = activeTab === tab.id;
             return (
@@ -466,12 +586,19 @@ export default function Home() {
                   {/* Deterministic Server-Side Integrity Banner */}
                   {result.integrityFlags.length === 0 ? (
                     <div className="flex items-center gap-2.5 rounded-xl border border-[#1F4A33] bg-[#10241A] px-4 py-3 text-xs text-[#8CEBB9]">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#4AE396]" aria-hidden="true" />
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0 text-[#4AE396]"
+                        aria-hidden="true"
+                      />
                       <span>
                         Preservation check passed —{" "}
                         {result.architect.requirementsPreserved.length}/
                         {result.architect.requirementsOriginal.length} requirements
-                        preserved, zero unflagged drops.
+                        preserved
+                        {result.anchorRetention.total > 0
+                          ? ` · ${result.anchorRetention.retentionRate}% hard anchors retained`
+                          : ""}
+                        .
                       </span>
                     </div>
                   ) : (
@@ -485,7 +612,10 @@ export default function Home() {
                               : "border-[#523E1E] bg-[#211A10] text-[#F2D194]"
                           }`}
                         >
-                          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                          <ShieldAlert
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            aria-hidden="true"
+                          />
                           <span>
                             <strong className="uppercase tracking-wider">
                               {flag.code.replace(/_/g, " ")}:
@@ -497,7 +627,44 @@ export default function Home() {
                     </div>
                   )}
 
-                  {/* Optimized Prompt Card */}
+                  {/* Deterministic Hard-Anchor Retention Card */}
+                  {result.anchorRetention.total > 0 && (
+                    <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                          Deterministic Hard-Anchor Scanner (Commands, Bounds, URLs, Columns)
+                        </span>
+                        <span
+                          className={`text-xs font-bold tabular-nums ${scoreColor(
+                            result.anchorRetention.retentionRate
+                          )}`}
+                        >
+                          {result.anchorRetention.preserved.length}/
+                          {result.anchorRetention.total} ({result.anchorRetention.retentionRate}%)
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {result.anchorRetention.preserved.map((a, idx) => (
+                          <span
+                            key={`p-${idx}`}
+                            className="rounded border border-[#1E4731] bg-[#10241A] px-2 py-0.5 font-mono text-[11px] text-[#7BE8AE]"
+                          >
+                            ✓ {a}
+                          </span>
+                        ))}
+                        {result.anchorRetention.missing.map((a, idx) => (
+                          <span
+                            key={`m-${idx}`}
+                            className="rounded border border-[#6E3030] bg-[#261414] px-2 py-0.5 font-mono text-[11px] text-[#F29B9B]"
+                          >
+                            ✕ {a}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optimized Prompt Card + Export Bar */}
                   <div className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A241E] px-5 py-3">
                       <div className="flex items-center gap-2.5">
@@ -510,23 +677,63 @@ export default function Home() {
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(result.architect.optimizedPrompt)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white"
-                      >
-                        {copied ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-[#4AE396]" aria-hidden="true" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            Copy
-                          </>
-                        )}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDownloadPromptfoo}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#2B5A42] bg-[#12261C] px-2.5 py-1 text-xs font-medium text-[#4AE396] transition hover:bg-[#193527]"
+                        >
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          promptfoo.yaml
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(
+                              generateGenAiSnippet(result.architect.optimizedPrompt),
+                              "sdk"
+                            )
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white"
+                        >
+                          {copiedMode === "sdk" ? (
+                            <>
+                              <Check
+                                className="h-3.5 w-3.5 text-[#4AE396]"
+                                aria-hidden="true"
+                              />
+                              SDK Copied
+                            </>
+                          ) : (
+                            <>
+                              <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Copy SDK
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(result.architect.optimizedPrompt, "prompt")
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#141D18] px-2.5 py-1 text-xs font-medium text-[#D2DCD6] transition hover:text-white"
+                        >
+                          {copiedMode === "prompt" ? (
+                            <>
+                              <Check
+                                className="h-3.5 w-3.5 text-[#4AE396]"
+                                aria-hidden="true"
+                              />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                     <pre className="whitespace-pre-wrap p-5 font-mono text-xs leading-6 text-[#DCE6E0]">
                       {result.architect.optimizedPrompt}
@@ -573,7 +780,7 @@ export default function Home() {
 
                     <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
                       <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-[#E5A33E]">
-                        Added Assumptions & Guardrails (
+                        Added Assumptions &amp; Guardrails (
                         {result.architect.assumptionsAdded.length})
                       </p>
                       {result.architect.assumptionsAdded.length === 0 ? (
@@ -600,70 +807,248 @@ export default function Home() {
             </div>
           )}
 
-          {/* TAB 3: STRESS-TEST */}
+          {/* TAB 3: LIVE ADVERSARIAL ARENA & STRESS-TEST */}
           {activeTab === "stress" && (
             <div className="space-y-4">
               {!result ? (
                 <p className="text-xs text-[#7D8C84]">
-                  Click Run Audit to execute targeted adversarial stress-tests.
+                  Click Run Audit to generate domain-specific attacks, then launch a Live
+                  Battle between v1 and v2.
                 </p>
               ) : (
-                result.stressTests.map((test, idx) => (
-                  <div
-                    key={idx}
-                    className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]"
-                  >
-                    <div className="border-b border-[#1A241E] bg-[#121B16] px-5 py-3">
-                      <p className="text-xs font-bold text-white">
-                        {idx + 1}. {test.attackType}
-                      </p>
-                      <p className="mt-1 font-mono text-xs text-[#8D9C94]">
-                        {test.testInput}
+                <>
+                  {/* Live Battle Action Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E3327] bg-[#0E1A14] p-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-white">
+                          {battleResult
+                            ? "Live Adversarial Arena — Real Model Outputs"
+                            : "Predicted Stress-Tests (Simulated)"}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                            battleResult
+                              ? "bg-[#153525] text-[#4AE396]"
+                              : "bg-[#262014] text-[#E5A33E]"
+                          }`}
+                        >
+                          {battleResult ? "Verified Live" : "Pre-Flight Estimate"}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#8D9C94]">
+                        {battleResult
+                          ? `Executed 6 isolated runs on ${battleResult.modelUsed} in ${(
+                              battleResult.durationMs / 1000
+                            ).toFixed(1)}s — Original passed ${
+                              battleResult.originalPassCount
+                            }/${battleResult.results.length} · v2 defended ${
+                              battleResult.optimizedPassCount
+                            }/${battleResult.results.length}.`
+                          : "Run these 3 attacks for real against isolated v1 vs. v2 model instances to see verbatim responses."}
                       </p>
                     </div>
-                    <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
-                      <div className="p-4">
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
-                            Original
-                          </span>
-                          {test.originalPassed ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
-                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Passed
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                              <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> Failed
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs leading-relaxed text-[#B2C0B8]">
-                          {test.originalOutcome}
-                        </p>
-                      </div>
 
-                      <div className="bg-[#111D16]/60 p-4">
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
-                            Rewritten (v2)
-                          </span>
-                          {test.optimizedPassed ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
-                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Defended
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                              <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> Vulnerable
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs leading-relaxed text-[#D8E5DD]">
-                          {test.optimizedOutcome}
-                        </p>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {battleResult && liveV2Failures > 0 && (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={handlePatchBattleFailures}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#7A5423] bg-[#291D0F] px-3.5 py-2 text-xs font-bold text-[#F5C06B] transition hover:bg-[#362614] disabled:opacity-40"
+                        >
+                          <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                          Auto-Patch {liveV2Failures} Failure
+                          {liveV2Failures > 1 ? "s" : ""}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={battleLoading}
+                        onClick={runLiveBattle}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:opacity-45"
+                      >
+                        {battleLoading ? (
+                          <>
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                            Executing Live Battle...
+                          </>
+                        ) : (
+                          <>
+                            <Swords className="h-3.5 w-3.5" aria-hidden="true" />
+                            {battleResult ? "Re-run Live Battle" : "Run Live Battle"}
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
-                ))
+
+                  {battleError && (
+                    <div
+                      role="alert"
+                      className="flex items-center gap-2 rounded-xl border border-[#4D2626] bg-[#241313] px-4 py-3 text-xs text-[#F29B9B]"
+                    >
+                      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{battleError}</span>
+                    </div>
+                  )}
+
+                  {/* Render Live Battle Verbatim Results OR Pre-Flight Predictions */}
+                  {battleResult
+                    ? battleResult.results.map((b, idx) => (
+                        <div
+                          key={idx}
+                          className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]"
+                        >
+                          <div className="border-b border-[#1A241E] bg-[#121B16] px-5 py-3">
+                            <p className="text-xs font-bold text-white">
+                              {idx + 1}. {b.attackType}
+                            </p>
+                            <p className="mt-1 font-mono text-xs text-[#8D9C94]">
+                              {b.testInput}
+                            </p>
+                          </div>
+
+                          <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
+                            <div className="p-4">
+                              <div className="mb-2 flex items-center justify-between">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                                  Original Live Output
+                                </span>
+                                {b.originalPassed ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <CheckCircle2
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Passed
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <XCircle
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Failed
+                                  </span>
+                                )}
+                              </div>
+                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1A241E] bg-[#0A0F0C] p-3 font-mono text-[11px] leading-relaxed text-[#B2C0B8]">
+                                {b.originalOutput}
+                              </pre>
+                            </div>
+
+                            <div className="bg-[#111D16]/60 p-4">
+                              <div className="mb-2 flex items-center justify-between">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
+                                  Rewritten (v2) Live Output
+                                </span>
+                                {b.optimizedPassed ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <CheckCircle2
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Defended
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <XCircle
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Failed Live
+                                  </span>
+                                )}
+                              </div>
+                              <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1E3327] bg-[#0A110D] p-3 font-mono text-[11px] leading-relaxed text-[#D8E5DD]">
+                                {b.optimizedOutput}
+                              </pre>
+                            </div>
+                          </div>
+
+                          <div className="border-t border-[#1A241E] bg-[#0C120E] px-5 py-2.5 text-[11px] text-[#9AA8A0]">
+                            <strong className="text-[#D2DCD6]">Judge Verdict:</strong>{" "}
+                            {b.verdictReason}
+                          </div>
+                        </div>
+                      ))
+                    : result.stressTests.map((test, idx) => (
+                        <div
+                          key={idx}
+                          className="overflow-hidden rounded-xl border border-[#1E2A23] bg-[#0F1612]"
+                        >
+                          <div className="border-b border-[#1A241E] bg-[#121B16] px-5 py-3">
+                            <p className="text-xs font-bold text-white">
+                              {idx + 1}. {test.attackType}
+                            </p>
+                            <p className="mt-1 font-mono text-xs text-[#8D9C94]">
+                              {test.testInput}
+                            </p>
+                          </div>
+                          <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
+                            <div className="p-4">
+                              <div className="mb-1.5 flex items-center justify-between">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                                  Original (Predicted)
+                                </span>
+                                {test.originalPassed ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <CheckCircle2
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Passed
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <XCircle
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Failed
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs leading-relaxed text-[#B2C0B8]">
+                                {test.originalOutcome}
+                              </p>
+                            </div>
+
+                            <div className="bg-[#111D16]/60 p-4">
+                              <div className="mb-1.5 flex items-center justify-between">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
+                                  Rewritten (Predicted)
+                                </span>
+                                {test.optimizedPassed ? (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                    <CheckCircle2
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Defended
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                    <XCircle
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />{" "}
+                                    Vulnerable
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs leading-relaxed text-[#D8E5DD]">
+                                {test.optimizedOutcome}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                </>
               )}
             </div>
           )}
@@ -677,12 +1062,15 @@ export default function Home() {
       >
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center text-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#4AE396]" aria-hidden="true" />
+            <Loader2
+              className="h-6 w-6 animate-spin text-[#4AE396]"
+              aria-hidden="true"
+            />
             <p className="mt-3 text-xs font-semibold text-white">
               Running preservation audit...
             </p>
             <p className="mt-1 text-[11px] text-[#7D8C84]">
-              Scoring 6 rubric metrics, verifying requirements, and stress-testing
+              Scoring 6 rubric metrics, verifying hard anchors, and building attacks
             </p>
           </div>
         ) : !result ? (
@@ -690,7 +1078,7 @@ export default function Home() {
             <p className="text-xs font-semibold text-white">No audit loaded</p>
             <p className="mt-1 text-xs text-[#7D8C84]">
               Click <span className="text-[#4AE396]">Run Audit</span> to score all 6
-              rubric dimensions and generate a lossless rewrite.
+              rubric dimensions and unlock the Live Adversarial Arena.
             </p>
           </div>
         ) : (
@@ -719,7 +1107,7 @@ export default function Home() {
               </div>
             </div>
 
-            {/* 6 Fixed Rubric Score Tiles (0-5 each with tooltip justifications) */}
+            {/* 6 Fixed Rubric Score Tiles */}
             <div className="mb-5 grid grid-cols-3 gap-2">
               {[
                 { label: "Clarity", data: result.audit.rubric.clarity },
@@ -802,19 +1190,45 @@ export default function Home() {
         )}
       </aside>
 
-      {/* COMPARE VERSIONS MODAL */}
+      {/* DIFF & COMPARE VERSIONS MODAL */}
       {compareOpen && result && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Compare Versions for ${title}`}
+          aria-label={`Diff and Compare Versions for ${title}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         >
           <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[#223028] bg-[#0D1410] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1A241E] px-5 py-3.5">
-              <span className="text-sm font-bold text-white">
-                Compare Versions — {title}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1A241E] px-5 py-3.5">
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-bold text-white">
+                  Diff &amp; Compare — {title}
+                </span>
+                <div className="flex rounded-lg border border-[#1E2A23] bg-[#090E0B] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setCompareMode("diff")}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      compareMode === "diff"
+                        ? "bg-[#18261E] text-[#4AE396]"
+                        : "text-[#7D8C84] hover:text-white"
+                    }`}
+                  >
+                    Inline Word Diff
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompareMode("split")}
+                    className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                      compareMode === "split"
+                        ? "bg-[#18261E] text-[#4AE396]"
+                        : "text-[#7D8C84] hover:text-white"
+                    }`}
+                  >
+                    Side-by-Side
+                  </button>
+                </div>
+              </div>
               <button
                 type="button"
                 aria-label="Close comparison dialog"
@@ -824,24 +1238,66 @@ export default function Home() {
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <div className="grid max-h-[70vh] divide-y divide-[#1A241E] overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
-              <div className="p-5">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#E5A33E]">
-                  Original ({result.audit.overallScore}/100 · {wordCount} words)
-                </p>
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#B6C4BC]">
-                  {prompt}
-                </pre>
+
+            {compareMode === "diff" ? (
+              <div className="max-h-[70vh] overflow-y-auto p-5">
+                <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-[#8D9C94]">
+                  <span>
+                    Original: {wordCount} words ({result.audit.overallScore}/100)
+                  </span>
+                  <span>
+                    Rewritten: {rewriteWordCount} words (~{result.audit.targetScore}/100)
+                  </span>
+                  <span className="text-[#F29B9B]">■ Removed</span>
+                  <span className="text-[#7BE8AE]">■ Added</span>
+                </div>
+                <div className="whitespace-pre-wrap rounded-xl border border-[#1A241E] bg-[#0A0F0C] p-4 font-mono text-xs leading-7 text-[#C8D4CD]">
+                  {wordDiffSegments.map((seg, idx) => {
+                    if (seg.type === "remove") {
+                      return (
+                        <del
+                          key={idx}
+                          className="rounded bg-[#E06C65]/20 px-0.5 text-[#F6A8A4] line-through"
+                        >
+                          {seg.value}
+                        </del>
+                      );
+                    }
+                    if (seg.type === "add") {
+                      return (
+                        <ins
+                          key={idx}
+                          className="rounded bg-[#4AE396]/15 px-0.5 text-[#8CF0BD] no-underline"
+                        >
+                          {seg.value}
+                        </ins>
+                      );
+                    }
+                    return <span key={idx}>{seg.value}</span>;
+                  })}
+                </div>
               </div>
-              <div className="bg-[#0F1A14] p-5">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#4AE396]">
-                  Hardened Rewrite (~{result.audit.targetScore}/100 · {rewriteWordCount} words)
-                </p>
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#E4EFE8]">
-                  {result.architect.optimizedPrompt}
-                </pre>
+            ) : (
+              <div className="grid max-h-[70vh] divide-y divide-[#1A241E] overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
+                <div className="p-5">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#E5A33E]">
+                    Original ({result.audit.overallScore}/100 · {wordCount} words)
+                  </p>
+                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#B6C4BC]">
+                    {prompt}
+                  </pre>
+                </div>
+                <div className="bg-[#0F1A14] p-5">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#4AE396]">
+                    Hardened Rewrite (~{result.audit.targetScore}/100 · {rewriteWordCount}{" "}
+                    words)
+                  </p>
+                  <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-[#E4EFE8]">
+                    {result.architect.optimizedPrompt}
+                  </pre>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       )}
