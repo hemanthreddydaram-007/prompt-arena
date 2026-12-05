@@ -1,4 +1,4 @@
-﻿export const MAX_DURATION_SECONDS = 60;
+export const MAX_DURATION_SECONDS = 60;
 
 // Fast Lite models first for high RPM/RPD headroom; keep broader models as fallbacks
 export const ANALYZE_MODELS = [
