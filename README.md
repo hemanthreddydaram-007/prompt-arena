@@ -2,32 +2,47 @@
 
 Built for **PromptWars x UDTech India 2026**.
 
-## Why PromptArena Beats Generic Chat Rewrites
+## The Problem
 General-purpose chat assistants rewrite prompts blind: they score inconsistently, hallucinate critiques, compress away hard constraints, forget past tests, and never execute attacks for real.
 
 **PromptArena** pairs deterministic software verification with the **Google GenAI SDK (`@google/genai`)** inside a 3-column dark IDE workspace:
 
-1. **Instant Static Linter & Hybrid Scoring (Zero LLM):** Pure TypeScript catches unfilled `{{placeholders}}`, conflicting length directives, vague phrasing, missing output contracts, missing fallback rules, and unprotected external-input boundaries as you type—reporting a reproducible **Code Lint** score alongside the 6-metric **LLM Rubric** (0–5 per dimension).
-2. **Server-Side Evidence Verification:** `/api/analyze` verifies every LLM highlight exists verbatim (case-insensitive) in the source prompt, stripping hallucinated findings before they reach the UI.
-3. **Preservation-First Rewrite, Hard-Anchor Scanner & Cost Meter:** Extracts commands, URLs, JSON keys, numeric bounds, table columns, and `must`/`never` constraints from `v1`, deterministically verifies retention in `v2`, computes inline red/green **Word Diffs**, and estimates input cost per 1,000 calls.
-4. **Live Adversarial Arena (`/api/battle`) + Persistent Regression Suite:** Streams 3 domain-specific attacks against isolated `v1` vs. `v2` model instances, detects prompt-injection hijacks deterministically alongside impartial judging, persists saved attack suites & pass-rate deltas (`localStorage`), and feeds real `v2` failures back into an **Auto-Patch** loop.
+1. **Instant Static Linter (7 Checks, Zero LLM):** Pure TypeScript catches (1) unfilled `{{placeholders}}` / `TODO` / `TBD` (ignoring valid XML-wrapped variables such as `<diff>{{USER_PR_DIFF}}</diff>`), (2) conflicting length directives, (3) vague phrasing, (4) missing explicit role/persona, (5) missing output contracts, (6) unprotected untrusted-input boundaries, and (7) missing failure/uncertainty rules as you type—reporting a reproducible **Code Lint** score alongside the 6-metric **LLM Rubric** (0–5 per dimension).
+2. **Server-Side Evidence Verification:** `/api/analyze` verifies every LLM highlight exists verbatim (case-insensitive) in the source prompt, stripping hallucinated or duplicate findings (`verifiedCount` / `droppedCount`) before they reach the UI.
+3. **Preservation-First Rewrite, Hard-Anchor Scanner & Cost Meter:** Extracts commands, URLs, JSON keys, numeric bounds, table columns, and `must`/`never` constraints from `v1`, deterministically verifies retention in `v2`, computes inline red/green **Word Diffs**, and estimates input token cost per 1,000 calls.
+4. **Live Adversarial Arena (`/api/battle`) + Persistent Regression Suite:** Progressively streams 1 attack per request against isolated `v1` vs. `v2` model instances, detects prompt-injection hijacks deterministically alongside a blinded, order-randomized (`Candidate A` vs. `Candidate B`) Gemini judge (`gemini-3.1-flash-lite` primary with `gemini-3.6-flash` fallback), labels `MAX_TOKENS` truncations explicitly, persists saved attack suites & pass-rate deltas (`localStorage`), and feeds real `v2` failures back into an **Auto-Patch** loop.
 5. **Production PromptOps Export:** One-click downloadable **`promptfooconfig.yaml`** CI suite and copy-ready **`@google/genai`** SDK code.
 
-## Architecture & Security
-- `POST /api/analyze` — Single-call JSON Schema audit + preservation rewrite + server-side evidence verification, static linting, hard-anchor scanning, and cost calculation (`maxDuration = 60`).
-- `POST /api/battle` — Isolated `v1` vs. `v2` live execution streamed 1 attack per request to avoid timeouts, combining deterministic leak checks with structured red-team judging.
-- **Security:** Input bounds (5–8,000 chars), safe JSON parsing, `<user_prompt>` / `<battle_transcript>` untrusted-data delimiters, per-IP rate limiting on both routes, and `Cache-Control: no-store`.
-- **Testing & Accessibility:** Pure verification logic isolated in `src/lib/prompt-utils.ts` with automated Node unit tests (`src/lib/prompt-utils.test.mjs`), semantic ARIA roles (`tablist`, `dialog`, `alert`), and keyboard-focusable tooltips.
+## Tech Stack
+- **Framework:** Next.js 16 (App Router) & React 19
+- **Language:** TypeScript
+- **Styling:** Tailwind CSS v4
+- **AI SDK:** `@google/genai` (Gemini 3.6 Flash, Gemini 3.8 Flash, Gemini 3.1 Flash-Lite, Gemini 4 Hydrogen)
+- **Hosting:** Vercel (`maxDuration = 60`)
+
+## 3-Stage Architecture & Security
+- **Stage 1 & 2 (`POST /api/analyze`):** Single structured JSON-Schema call (`maxDuration = 60`, 54s overall deadline with shrinking per-attempt timeouts up to 22s) producing the 6-metric rubric audit, preservation-first rewrite, and 3 targeted stress tests, followed by deterministic server-side highlight verification, static linting, hard-anchor retention scanning, and cost calculation.
+- **Stage 3 (`POST /api/battle`):** Executes isolated `v1` vs. `v2` runs in parallel via `Promise.all` (16s per-call cap within a 54s overall deadline), runs deterministic hijack/leak detection, and evaluates both outputs via a blinded, order-randomized judge.
+- **Security:** Plain-object JSON validation, strict input bounds (5–8,000 chars), XML delimiter wrapping (`<user_prompt>`, `<live_battle_failures>`, `<battle_transcript>`, `<attack_type>`, `<attack_input>`) with literal closing/opening tag neutralization, untrusted-data system instructions, per-IP in-memory rate limiting with `Retry-After` headers, generic client errors, and `Cache-Control: no-store` on all responses.
+- **Testing & Accessibility:** Pure verification logic isolated in `src/lib/prompt-utils.ts` with automated Node unit tests (`src/lib/prompt-utils.test.mjs`), semantic ARIA roles (`tablist`/`tab`/`tabpanel`, `dialog` with focus management, `alert`, `aria-live="polite"`), >= 4.5:1 dark-theme text contrast, visible focus rings, and keyboard-focusable / Escape-dismissible tooltips.
 
 ## Local Setup & Testing
 ~~~bash
 npm install
-# Add GEMINI_API_KEY=your_key to .env.local
+cp .env.example .env.local
+# Set GEMINI_API_KEY in .env.local
 npm run dev
-node --test src/lib/prompt-utils.test.mjs
+npm test
 npm run lint
 npm run build
 ~~~
 
 ## Live Demo
 https://prompt-arena-amber.vercel.app
+
+## Known Limitations
+- **In-memory rate limiting:** Per-IP rate limits (`15/min` on `/api/analyze`, `24/min` on `/api/battle`) are stored in process memory and are best-effort across cold starts or multiple serverless instances on Vercel.
+- **Sequential single-attack streaming:** `/api/battle` executes one attack per HTTP POST sequentially from the client (`Attack 1/N...`) rather than server-sent events, keeping each serverless invocation well under `maxDuration = 60`.
+- **Approximate token & cost estimates:** Word-based token estimates (`words * 1.4`) and input cost figures per 1,000 calls are estimates based on configured per-1M input rates and exclude output token charges.
+- **Browser-local persistence:** Run history (up to 12 runs) and saved regression suites are stored in `localStorage` per browser profile and are not synced server-side.
+- **Max output truncation:** Live Arena candidate runs cap generation at `maxOutputTokens = 2048`; responses hitting `finishReason === "MAX_TOKENS"` are flagged and labeled `Truncated`.
