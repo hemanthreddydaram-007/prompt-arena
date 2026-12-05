@@ -301,3 +301,51 @@ test("validation and normalization helpers enforce bounds and handle edge cases"
     "Be concise. Return JSON."
   );
 });
+
+test("evaluateRewriteIntegrity distinguishes <70% error vs >=70% warning for missing anchors", () => {
+  const highRetention = evaluateRewriteIntegrity("Keep `cmd1` `cmd2` `cmd3` `cmd4`.", {
+    optimizedPrompt: "Keep `cmd1` `cmd2` `cmd3`.",
+    requirementsOriginal: [],
+    requirementsPreserved: [],
+    requirementsDropped: [],
+    assumptionsAdded: [],
+    selfCheck: { lostContent: false, undefinedTerms: [], genericBoilerplate: [] },
+    improvementsMade: [],
+  });
+  assert.equal(highRetention[0]?.severity, "warning");
+
+  const lowRetention = evaluateRewriteIntegrity("Keep `cmd1` `cmd2` `cmd3` `cmd4`.", {
+    optimizedPrompt: "Keep `cmd1`.",
+    requirementsOriginal: [],
+    requirementsPreserved: [],
+    requirementsDropped: [],
+    assumptionsAdded: [],
+    selfCheck: { lostContent: false, undefinedTerms: [], genericBoilerplate: [] },
+    improvementsMade: [],
+  });
+  assert.equal(lowRetention[0]?.severity, "error");
+});
+
+test("computeWordDiff falls back to line diff for oversized word counts and handles empty strings", () => {
+  assert.deepEqual(computeWordDiff("", ""), []);
+  const manyWordsA = Array.from({ length: 650 }, (_, i) => `w${i}`).join(" ");
+  const manyWordsB = Array.from({ length: 650 }, (_, i) => `x${i}`).join(" ");
+  const lineFallback = computeWordDiff(`${manyWordsA}\nline2`, `${manyWordsB}\nline2`);
+  assert.ok(lineFallback.some((s) => s.type === "equal" && s.value.includes("line2")));
+});
+
+test("estimateCostComparison uses configured model rates and verifyHighlights ignores malformed items", () => {
+  const cost = estimateCostComparison(
+    "hello world",
+    "hello world again",
+    "gemini-4-hydrogen"
+  );
+  assert.equal(cost.modelLabel, "Gemini 4 Hydrogen");
+  assert.equal(cost.inputRatePer1M, 1.5);
+
+  const check = verifyHighlights("Hello world prompt", [
+    { phrase: null, category: "sharper", reason: "bad" },
+  ]);
+  assert.equal(check.evidenceCheck.verifiedCount, 0);
+  assert.equal(check.evidenceCheck.droppedCount, 1);
+});
