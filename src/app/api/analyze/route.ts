@@ -1,4 +1,5 @@
-﻿import { NextResponse } from "next/server";
+﻿export const maxDuration = 60;
+import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
@@ -130,8 +131,9 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("PromptArena API Error:", error);
     return NextResponse.json(
-      { error: "Failed to analyze prompt. Check your GEMINI_API_KEY and try again." },
+      { error: error instanceof Error ? error.message : "Failed to analyze prompt." },
       { status: 500 }
     );
   }
 }
+
