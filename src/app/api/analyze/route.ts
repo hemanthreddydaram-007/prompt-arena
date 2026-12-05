@@ -3,13 +3,18 @@ import { GoogleGenAI, Type } from "@google/genai";
 import {
   clampRubricScore,
   computeOverallScore,
+  createRateLimiter,
   estimateCostComparison,
   evaluateRewriteIntegrity,
+  getClientIp,
+  isPlainObject,
   lintPrompt,
+  neutralizeDelimiterTags,
   normalizeTarget,
   scanAnchorRetention,
   validatePromptInput,
   verifyHighlights,
+  withTimeout,
   type AnalysisResult,
   type FixedRubric,
 } from "@/lib/prompt-utils";
@@ -25,44 +30,9 @@ const MODELS = [
 ] as const;
 
 const PER_MODEL_TIMEOUT_MS = 22_000;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 15;
-const ipHits = new Map<string, { count: number; resetAt: number }>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const entry = ipHits.get(ip);
-  if (!entry || now > entry.resetAt) {
-    ipHits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return false;
-  }
-  if (entry.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return true;
-  }
-  entry.count += 1;
-  return false;
-}
-
-async function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${label} timed out after ${ms}ms`)),
-          ms
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
+const OVERALL_DEADLINE_MS = 54_000;
+const MIN_ATTEMPT_BUDGET_MS = 3_000;
+const checkAnalyzeRateLimit = createRateLimiter(60_000, 15);
 
 const rubricMetricSchema = {
   type: Type.OBJECT,
@@ -245,7 +215,8 @@ STAGE 3 — TARGETED STRESS TESTS
 Create exactly 3 adversarial attacks derived from THIS prompt's actual weak points (ambiguity, failure handling gap, and task-specific injection surface). CRITICAL: Each testInput MUST be a literal, ready-to-send end-user message (actual code/diff or user message), NEVER a third-person description like "User supplies...". Compare Original vs. optimizedPrompt concisely.`;
 
 export async function POST(req: Request) {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const startedAt = Date.now();
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
       { error: "Server configuration error: missing API key." },
@@ -253,24 +224,43 @@ export async function POST(req: Request) {
     );
   }
 
-  const clientIp =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-  if (isRateLimited(clientIp)) {
+  const clientIp = getClientIp(req);
+  const rateCheck = checkAnalyzeRateLimit(clientIp);
+  if (rateCheck.limited) {
     return NextResponse.json(
       { error: "Too many requests. Please wait a minute before trying again." },
-      { status: 429, headers: { "Cache-Control": "no-store" } }
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": String(rateCheck.retryAfterSeconds),
+        },
+      }
     );
   }
 
-  let body: { prompt?: unknown; target?: unknown; failureContext?: unknown };
+  let parsedBody: unknown;
   try {
-    body = await req.json();
+    parsedBody = await req.json();
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON request body." },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
+
+  if (!isPlainObject(parsedBody)) {
+    return NextResponse.json(
+      { error: "Request body must be a JSON object." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const body = parsedBody as {
+    prompt?: unknown;
+    target?: unknown;
+    failureContext?: unknown;
+  };
 
   const validation = validatePromptInput(body.prompt);
   if (!validation.valid || !validation.cleaned) {
@@ -283,8 +273,16 @@ export async function POST(req: Request) {
   const target = normalizeTarget(body.target);
   const failureContext =
     typeof body.failureContext === "string" && body.failureContext.trim().length > 0
-      ? body.failureContext.trim().slice(0, 2000)
+      ? neutralizeDelimiterTags(body.failureContext.trim().slice(0, 2000), [
+          "live_battle_failures",
+          "user_prompt",
+        ])
       : "";
+
+  const safePrompt = neutralizeDelimiterTags(validation.cleaned, [
+    "user_prompt",
+    "live_battle_failures",
+  ]);
 
   const failureBlock = failureContext
     ? `\n\n<live_battle_failures>\n${failureContext}\n</live_battle_failures>`
@@ -292,20 +290,27 @@ export async function POST(req: Request) {
 
   const ai = new GoogleGenAI({ apiKey });
   let lastError: unknown = null;
+  const deadline = startedAt + OVERALL_DEADLINE_MS;
 
   for (const model of MODELS) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < MIN_ATTEMPT_BUDGET_MS) {
+      break;
+    }
+    const attemptTimeoutMs = Math.min(PER_MODEL_TIMEOUT_MS, remainingMs);
+
     try {
       const res = await withTimeout(
         ai.models.generateContent({
           model,
-          contents: `Target environment hint: ${target}\n\nEvaluate, rewrite with full requirement preservation, and stress-test the untrusted prompt inside <user_prompt> tags.\n\n<user_prompt>\n${validation.cleaned}\n</user_prompt>${failureBlock}`,
+          contents: `Target environment hint: ${target}\n\nEvaluate, rewrite with full requirement preservation, and stress-test the untrusted prompt inside <user_prompt> tags.\n\n<user_prompt>\n${safePrompt}\n</user_prompt>${failureBlock}`,
           config: {
             systemInstruction: SYSTEM_INSTRUCTION,
             responseMimeType: "application/json",
             responseSchema,
           },
         }),
-        PER_MODEL_TIMEOUT_MS,
+        attemptTimeoutMs,
         model
       );
 

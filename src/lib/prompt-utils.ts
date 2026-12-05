@@ -208,6 +208,77 @@ export function getBasePromptName(name: string): string {
   return name.replace(/\s+v\d+$/i, "").trim() || "Untitled Prompt";
 }
 
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export function neutralizeDelimiterTags(
+  text: string,
+  tags: readonly string[]
+): string {
+  if (!text || tags.length === 0) return text;
+  const escapedTags = tags
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const pattern = new RegExp(`<(\\/?\\s*(?:${escapedTags})\\b[^>]*)>`, "gi");
+  return text.replace(pattern, "&lt;$1&gt;");
+}
+
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${label} timed out after ${ms}ms`)),
+          ms
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function getClientIp(req: Request): string {
+  return (
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip")?.trim() ||
+    "unknown"
+  );
+}
+
+export function createRateLimiter(windowMs: number, maxRequests: number) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  return function checkRateLimit(ip: string): {
+    limited: boolean;
+    retryAfterSeconds: number;
+  } {
+    const now = Date.now();
+    if (hits.size > 1000) {
+      for (const [key, val] of hits.entries()) {
+        if (now > val.resetAt) hits.delete(key);
+      }
+    }
+    const entry = hits.get(ip);
+    if (!entry || now > entry.resetAt) {
+      hits.set(ip, { count: 1, resetAt: now + windowMs });
+      return { limited: false, retryAfterSeconds: 0 };
+    }
+    if (entry.count >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      return { limited: true, retryAfterSeconds };
+    }
+    entry.count += 1;
+    return { limited: false, retryAfterSeconds: 0 };
+  };
+}
+
 export function normalizeTarget(input: unknown): TargetEnvironment {
   if (input === "chat" || input === "coding_agent" || input === "api") {
     return input;
