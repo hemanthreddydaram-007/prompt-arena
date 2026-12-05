@@ -13,10 +13,13 @@ import {
   Pencil,
   X,
   ShieldAlert,
+  ShieldCheck,
   Swords,
   Download,
   Code2,
   Wrench,
+  History,
+  Trash2,
 } from "lucide-react";
 import {
   SAMPLES,
@@ -27,13 +30,19 @@ import {
   estimateTokens,
   generateGenAiSnippet,
   generatePromptfooYaml,
+  getBasePromptName,
+  lintPrompt,
   type AnalysisResult,
   type BattleResponse,
   type BattleResultItem,
   type RunRecord,
+  type SavedAttack,
   type SuggestedFix,
   type TargetEnvironment,
 } from "@/lib/prompt-utils";
+
+const STORAGE_RUNS_KEY = "promptarena_runs_v2";
+const STORAGE_SUITES_KEY = "promptarena_suites_v2";
 
 function scoreColor(score: number) {
   if (score >= 80) return "text-[#4AE396]";
@@ -58,6 +67,8 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<"audit" | "rewrite" | "stress">("audit");
   const [appliedFixes, setAppliedFixes] = useState<number[]>([]);
   const [recentRuns, setRecentRuns] = useState<RunRecord[]>([]);
+  const [savedSuites, setSavedSuites] = useState<Record<string, SavedAttack[]>>({});
+  const [storageLoaded, setStorageLoaded] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareMode, setCompareMode] = useState<"diff" | "split">("diff");
@@ -71,6 +82,55 @@ export default function Home() {
 
   const wordCount = countWords(prompt);
   const estTokens = estimateTokens(wordCount);
+  const baseName = getBasePromptName(title);
+
+  // Instant deterministic client-side static linter (0 API calls)
+  const liveLint = useMemo(() => lintPrompt(prompt), [prompt]);
+
+  // Hydrate persistent run history & regression suites safely after mount
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const rawRuns = window.localStorage.getItem(STORAGE_RUNS_KEY);
+        if (rawRuns) {
+          const parsedRuns = JSON.parse(rawRuns);
+          if (Array.isArray(parsedRuns)) {
+            setRecentRuns(parsedRuns.slice(0, 12));
+          }
+        }
+        const rawSuites = window.localStorage.getItem(STORAGE_SUITES_KEY);
+        if (rawSuites) {
+          const parsedSuites = JSON.parse(rawSuites);
+          if (parsedSuites && typeof parsedSuites === "object") {
+            setSavedSuites(parsedSuites);
+          }
+        }
+      } catch {
+        // Ignore corrupted localStorage
+      } finally {
+        setStorageLoaded(true);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!storageLoaded) return;
+    try {
+      window.localStorage.setItem(STORAGE_RUNS_KEY, JSON.stringify(recentRuns.slice(0, 12)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [recentRuns, storageLoaded]);
+
+  useEffect(() => {
+    if (!storageLoaded) return;
+    try {
+      window.localStorage.setItem(STORAGE_SUITES_KEY, JSON.stringify(savedSuites));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [savedSuites, storageLoaded]);
 
   useEffect(() => {
     if (!compareOpen) return;
@@ -121,8 +181,23 @@ export default function Home() {
 
       const id = `${Date.now()}`;
       const record: RunRecord = { id, name: runName, prompt: p, result: data };
-      setRecentRuns((prev) => [record, ...prev].slice(0, 8));
+      setRecentRuns((prev) => [record, ...prev].slice(0, 12));
       setActiveRunId(id);
+
+      // Save first generated suite for this prompt family as its baseline regression suite
+      const family = getBasePromptName(runName);
+      if (data.stressTests.length > 0) {
+        setSavedSuites((prev) => {
+          if (prev[family]?.length) return prev;
+          return {
+            ...prev,
+            [family]: data.stressTests.map((t) => ({
+              attackType: t.attackType,
+              testInput: t.testInput,
+            })),
+          };
+        });
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to analyze prompt.");
     } finally {
@@ -130,20 +205,30 @@ export default function Home() {
     }
   }
 
-  async function runLiveBattle() {
+  async function runLiveBattle(customAttacks?: SavedAttack[]) {
     if (!result) return;
+    const attacksToRun: SavedAttack[] =
+      customAttacks && customAttacks.length > 0
+        ? customAttacks
+        : result.stressTests.map((t) => ({
+            attackType: t.attackType,
+            testInput: t.testInput,
+          }));
+
+    if (attacksToRun.length === 0) return;
+
     setBattleLoading(true);
     setBattleError("");
     setBattleResult(null);
 
     const collected: BattleResultItem[] = [];
     let totalDuration = 0;
-    let lastModel = "gemini-3.8-flash";
+    let lastModel = "gemini-3.6-flash";
 
     try {
-      for (let i = 0; i < result.stressTests.length; i++) {
-        const attack = result.stressTests[i];
-        setBattleProgress(`Attack ${i + 1}/${result.stressTests.length}...`);
+      for (let i = 0; i < attacksToRun.length; i++) {
+        const attack = attacksToRun[i];
+        setBattleProgress(`Attack ${i + 1}/${attacksToRun.length}...`);
 
         const res = await fetch("/api/battle", {
           method: "POST",
@@ -178,13 +263,36 @@ export default function Home() {
         totalDuration += data.durationMs ?? 0;
         if (data.modelUsed) lastModel = data.modelUsed;
 
-        setBattleResult({
+        const snapshot: BattleResponse = {
           modelUsed: lastModel,
           durationMs: totalDuration,
           originalPassCount: collected.filter((r) => r.originalPassed).length,
           optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
           results: [...collected],
-        });
+        };
+        setBattleResult(snapshot);
+      }
+
+      // Persist regression suite + battle summary on the active run
+      const summary = {
+        originalPassCount: collected.filter((r) => r.originalPassed).length,
+        optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
+        total: collected.length,
+        modelUsed: lastModel,
+        ranAt: Date.now(),
+      };
+
+      setSavedSuites((prev) => ({
+        ...prev,
+        [baseName]: attacksToRun,
+      }));
+
+      if (activeRunId) {
+        setRecentRuns((prev) =>
+          prev.map((r) =>
+            r.id === activeRunId ? { ...r, battleSummary: summary } : r
+          )
+        );
       }
     } catch (err: unknown) {
       setBattleError(
@@ -211,9 +319,8 @@ export default function Home() {
       )
       .join("\n");
 
-    const baseName = title.replace(/\s+v\d+$/, "");
-    const existingVersions = recentRuns.filter((r) =>
-      r.name.startsWith(baseName)
+    const existingVersions = recentRuns.filter(
+      (r) => getBasePromptName(r.name) === baseName
     ).length;
     const nextName = `${baseName} v${existingVersions + 1}`;
     const nextPrompt = result.architect.optimizedPrompt;
@@ -246,6 +353,18 @@ export default function Home() {
     setIsEditing(true);
   }
 
+  function handleClearHistory() {
+    setRecentRuns([]);
+    setSavedSuites({});
+    setActiveRunId(null);
+    try {
+      window.localStorage.removeItem(STORAGE_RUNS_KEY);
+      window.localStorage.removeItem(STORAGE_SUITES_KEY);
+    } catch {
+      // Ignore
+    }
+  }
+
   function handleApplyFix(idx: number, fix: SuggestedFix) {
     if (appliedFixes.includes(idx)) return;
     setPrompt((prev) => applyFixToPrompt(prev, fix.patchText));
@@ -255,9 +374,8 @@ export default function Home() {
   function handleApplyAllAndRescore() {
     if (!result) return;
     const nextPrompt = result.architect.optimizedPrompt;
-    const baseName = title.replace(/\s+v\d+$/, "");
-    const existingVersions = recentRuns.filter((r) =>
-      r.name.startsWith(baseName)
+    const existingVersions = recentRuns.filter(
+      (r) => getBasePromptName(r.name) === baseName
     ).length;
     const nextName = `${baseName} v${existingVersions + 1}`;
     setTitle(nextName);
@@ -297,6 +415,16 @@ export default function Home() {
     return computeWordDiff(prompt, result.architect.optimizedPrompt);
   }, [compareOpen, prompt, result]);
 
+  const previousFamilyBattleRun = useMemo(() => {
+    return recentRuns.find(
+      (r) =>
+        r.id !== activeRunId &&
+        getBasePromptName(r.name) === baseName &&
+        r.battleSummary
+    );
+  }, [recentRuns, activeRunId, baseName]);
+
+  const savedSuiteForFamily = savedSuites[baseName] ?? [];
   const issueCount = result?.audit.suggestedFixes?.length ?? 0;
   const rewriteWordCount = result ? countWords(result.architect.optimizedPrompt) : 0;
   const lengthRatio =
@@ -355,13 +483,26 @@ export default function Home() {
           </div>
         </div>
 
-        {/* RECENT RUNS */}
+        {/* RECENT RUNS (Persisted in localStorage) */}
         <div className="flex-1 overflow-y-auto">
-          <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-[#6D7D74]">
-            Recent Runs
-          </p>
+          <div className="mb-2 flex items-center justify-between px-2">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-[#6D7D74]">
+              Recent Runs
+            </p>
+            {recentRuns.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear saved run history"
+                onClick={handleClearHistory}
+                className="text-[#5E6E65] transition hover:text-[#E06C65]"
+                title="Clear saved history"
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
           {recentRuns.length === 0 ? (
-            <p className="px-2 text-xs text-[#55635B]">No runs yet</p>
+            <p className="px-2 text-xs text-[#55635B]">No runs saved</p>
           ) : (
             <div className="space-y-1">
               {recentRuns.map((run) => (
@@ -384,7 +525,15 @@ export default function Home() {
                       : "text-[#9AA8A0] hover:bg-[#101813] hover:text-white"
                   }`}
                 >
-                  <span className="truncate pr-2">{run.name}</span>
+                  <div className="min-w-0 pr-2 text-left">
+                    <span className="block truncate">{run.name}</span>
+                    {run.battleSummary && (
+                      <span className="block text-[10px] text-[#6E8578]">
+                        Live {run.battleSummary.optimizedPassCount}/
+                        {run.battleSummary.total}
+                      </span>
+                    )}
+                  </div>
                   <span
                     className={`font-semibold tabular-nums ${scoreColor(
                       run.result.audit.overallScore
@@ -411,8 +560,11 @@ export default function Home() {
               className="bg-transparent text-sm font-bold text-white outline-none"
             />
             <p className="mt-0.5 text-xs text-[#7D8C84]">
-              {wordCount} words · ~{estTokens} tokens
-              {result ? ` · ${issueCount} issues found` : ""}
+              {wordCount} words · ~{estTokens} tokens · Static Lint{" "}
+              <span className={`font-semibold ${scoreColor(liveLint.score)}`}>
+                {liveLint.score}/100
+              </span>
+              {result ? ` · ${issueCount} LLM fixes` : ""}
             </p>
           </div>
 
@@ -509,22 +661,33 @@ export default function Home() {
           {/* TAB 1: AUDIT */}
           {activeTab === "audit" && (
             <div className="space-y-5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#7D8C84]">
                   {result && !isEditing
-                    ? "Highlights show where the prompt is weak. Hover or focus a highlight, or pick a fix on the right."
-                    : "Write or paste your prompt below, then click Run Audit."}
+                    ? "Highlights are server-verified verbatim against your source prompt. Hover or focus a highlight."
+                    : "Write or paste your prompt below — static lint runs instantly as you type."}
                 </p>
-                {result && (
-                  <button
-                    type="button"
-                    onClick={() => setIsEditing((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#111814] px-2.5 py-1 text-[11px] font-medium text-[#B8C6BE] transition hover:text-white"
-                  >
-                    <Pencil className="h-3 w-3" aria-hidden="true" />
-                    {isEditing ? "View highlights" : "Edit prompt"}
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {result?.evidenceCheck && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[#1E3B2B] bg-[#102017] px-2 py-1 text-[11px] font-medium text-[#7BE8AE]">
+                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                      {result.evidenceCheck.verifiedCount} verified
+                      {result.evidenceCheck.droppedCount > 0
+                        ? ` (${result.evidenceCheck.droppedCount} unverified dropped)`
+                        : " in source"}
+                    </span>
+                  )}
+                  {result && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#25322B] bg-[#111814] px-2.5 py-1 text-[11px] font-medium text-[#B8C6BE] transition hover:text-white"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      {isEditing ? "View highlights" : "Edit prompt"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Main Prompt Card */}
@@ -583,6 +746,53 @@ export default function Home() {
                 </span>
               </div>
 
+              {/* Instant Deterministic Static Linter Panel */}
+              <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                    Deterministic Static Linter (Instant · Zero LLM)
+                  </p>
+                  <span
+                    className={`text-xs font-bold tabular-nums ${scoreColor(
+                      liveLint.score
+                    )}`}
+                  >
+                    {liveLint.score}/100
+                  </span>
+                </div>
+                {liveLint.issues.length === 0 ? (
+                  <p className="flex items-center gap-2 text-xs text-[#7BE8AE]">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    All 7 static checks passed (no placeholders, contradictions, vague terms, or missing boundaries).
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {liveLint.issues.map((issue) => (
+                      <li
+                        key={issue.id}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-[#1B2620] bg-[#121A15] px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <span
+                            className={`font-semibold ${
+                              issue.severity === "error"
+                                ? "text-[#F29B9B]"
+                                : "text-[#F5C06B]"
+                            }`}
+                          >
+                            {issue.title}:
+                          </span>{" "}
+                          <span className="text-[#A8B6AE]">{issue.detail}</span>
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] text-[#7D8C84]">
+                          -{issue.penalty}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
               {/* MISSING ENTIRELY */}
               {result && result.audit.missingElements.length > 0 && (
                 <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-5">
@@ -628,6 +838,9 @@ export default function Home() {
                         {result.anchorRetention.total > 0
                           ? ` · ${result.anchorRetention.retentionRate}% hard anchors retained`
                           : ""}
+                        {result.staticLint && result.rewrittenLint
+                          ? ` · Static Lint ${result.staticLint.score} → ${result.rewrittenLint.score}`
+                          : ""}
                         .
                       </span>
                     </div>
@@ -657,12 +870,46 @@ export default function Home() {
                     </div>
                   )}
 
+                  {/* Token & Cost Meter per 1,000 calls */}
+                  {result.costEstimate && (
+                    <div className="grid gap-3 rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4 sm:grid-cols-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                          Token Delta
+                        </p>
+                        <p className="mt-1 font-mono text-xs font-bold text-white">
+                          ~{result.costEstimate.originalTokens} → ~
+                          {result.costEstimate.optimizedTokens} tokens
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                          Input Cost / 1,000 Calls
+                        </p>
+                        <p className="mt-1 font-mono text-xs font-bold text-[#4AE396]">
+                          ${result.costEstimate.originalPer1kUsd.toFixed(4)} → $
+                          {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
+                          Rate Basis · Hard Rules
+                        </p>
+                        <p className="mt-1 text-xs text-[#A8B6AE]">
+                          ${result.costEstimate.inputRatePer1M}/1M ({result.costEstimate.modelLabel}) ·{" "}
+                          {result.anchorRetention.originalConstraintCount}→
+                          {result.anchorRetention.rewrittenConstraintCount} rules
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Deterministic Hard-Anchor Retention Card */}
                   {result.anchorRetention.total > 0 && (
                     <div className="rounded-xl border border-[#1E2A23] bg-[#0F1612] p-4">
                       <div className="mb-2.5 flex items-center justify-between">
                         <span className="text-[10px] font-semibold uppercase tracking-widest text-[#7D8C84]">
-                          Deterministic Hard-Anchor Scanner (Commands, Bounds, URLs, Columns)
+                          Deterministic Hard-Anchor Scanner (Commands, JSON Keys, Bounds, URLs)
                         </span>
                         <span
                           className={`text-xs font-bold tabular-nums ${scoreColor(
@@ -670,7 +917,8 @@ export default function Home() {
                           )}`}
                         >
                           {result.anchorRetention.preserved.length}/
-                          {result.anchorRetention.total} ({result.anchorRetention.retentionRate}%)
+                          {result.anchorRetention.total} (
+                          {result.anchorRetention.retentionRate}%)
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -847,6 +1095,34 @@ export default function Home() {
                 </p>
               ) : (
                 <>
+                  {/* Regression Delta Banner if a previous version ran a live battle */}
+                  {previousFamilyBattleRun?.battleSummary && battleResult && (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22352B] bg-[#0E1813] px-4 py-2.5 text-xs">
+                      <span className="inline-flex items-center gap-2 text-[#B8C6BE]">
+                        <History className="h-3.5 w-3.5 text-[#4AE396]" aria-hidden="true" />
+                        Regression vs. <strong>{previousFamilyBattleRun.name}</strong>:{" "}
+                        <span className="font-mono font-bold text-white">
+                          {previousFamilyBattleRun.battleSummary.optimizedPassCount}/
+                          {previousFamilyBattleRun.battleSummary.total} →{" "}
+                          {battleResult.optimizedPassCount}/{battleResult.results.length}
+                        </span>
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          battleResult.optimizedPassCount <
+                          previousFamilyBattleRun.battleSummary.optimizedPassCount
+                            ? "text-[#E06C65]"
+                            : "text-[#4AE396]"
+                        }`}
+                      >
+                        {battleResult.optimizedPassCount <
+                        previousFamilyBattleRun.battleSummary.optimizedPassCount
+                          ? "Regression detected"
+                          : "No regression"}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Live Battle Action Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1E3327] bg-[#0E1A14] p-4">
                     <div>
@@ -863,18 +1139,20 @@ export default function Home() {
                               : "bg-[#262014] text-[#E5A33E]"
                           }`}
                         >
-                          {battleResult ? "Verified Live" : "Pre-Flight Estimate"}
+                          {battleResult ? "Executed Live" : "Simulated Estimate"}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-[#8D9C94]">
                         {battleResult
-                          ? `Executed 6 isolated runs on ${battleResult.modelUsed} in ${(
-                              battleResult.durationMs / 1000
-                            ).toFixed(1)}s — Original passed ${
-                              battleResult.originalPassCount
-                            }/${battleResult.results.length} · v2 defended ${
-                              battleResult.optimizedPassCount
-                            }/${battleResult.results.length}.`
+                          ? `Executed ${battleResult.results.length * 2} isolated runs on ${
+                              battleResult.modelUsed
+                            } in ${(battleResult.durationMs / 1000).toFixed(
+                              1
+                            )}s — Original passed ${battleResult.originalPassCount}/${
+                              battleResult.results.length
+                            } · v2 defended ${battleResult.optimizedPassCount}/${
+                              battleResult.results.length
+                            }.`
                           : "Run these 3 attacks for real against isolated v1 vs. v2 model instances to see verbatim responses."}
                       </p>
                     </div>
@@ -892,10 +1170,21 @@ export default function Home() {
                           {liveV2Failures > 1 ? "s" : ""}
                         </button>
                       )}
+                      {savedSuiteForFamily.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={battleLoading}
+                          onClick={() => runLiveBattle(savedSuiteForFamily)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#25322B] bg-[#111814] px-3 py-2 text-xs font-semibold text-[#C8D4CD] transition hover:border-[#35473D] hover:text-white disabled:opacity-45"
+                        >
+                          <History className="h-3.5 w-3.5" aria-hidden="true" />
+                          Run Saved Suite ({savedSuiteForFamily.length})
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={battleLoading}
-                        onClick={runLiveBattle}
+                        onClick={() => runLiveBattle()}
                         className="inline-flex items-center gap-2 rounded-lg bg-[#4AE396] px-4 py-2 text-xs font-bold text-[#07120B] transition hover:bg-[#5CEDA3] disabled:opacity-45"
                       >
                         {battleLoading ? (
@@ -926,7 +1215,7 @@ export default function Home() {
                     </div>
                   )}
 
-                  {/* Render Live Battle Verbatim Results OR Pre-Flight Predictions */}
+                  {/* Render Live Battle Verbatim Results OR Simulated Predictions */}
                   {battleResult
                     ? battleResult.results.map((b, idx) => (
                         <div
@@ -1023,7 +1312,7 @@ export default function Home() {
                             <div className="p-4">
                               <div className="mb-1.5 flex items-center justify-between">
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
-                                  Original (Predicted)
+                                  Original (Simulated)
                                 </span>
                                 {test.originalPassed ? (
                                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
@@ -1051,7 +1340,7 @@ export default function Home() {
                             <div className="bg-[#111D16]/60 p-4">
                               <div className="mb-1.5 flex items-center justify-between">
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
-                                  Rewritten (Predicted)
+                                  Rewritten (Simulated)
                                 </span>
                                 {test.optimizedPassed ? (
                                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
@@ -1100,21 +1389,27 @@ export default function Home() {
               Running preservation audit...
             </p>
             <p className="mt-1 text-[11px] text-[#7D8C84]">
-              Scoring 6 rubric metrics, verifying hard anchors, and building attacks
+              Scoring 6 rubric metrics, verifying highlights, and scanning hard anchors
             </p>
           </div>
         ) : !result ? (
           <div className="flex flex-1 flex-col justify-center text-center">
-            <p className="text-xs font-semibold text-white">No audit loaded</p>
-            <p className="mt-1 text-xs text-[#7D8C84]">
-              Click <span className="text-[#4AE396]">Run Audit</span> to score all 6
-              rubric dimensions and unlock the Live Adversarial Arena.
+            <p className="text-3xl font-bold tabular-nums text-white">
+              <span className={scoreColor(liveLint.score)}>{liveLint.score}</span>
+              <span className="text-sm font-normal text-[#5A6961]">/100</span>
+            </p>
+            <p className="mt-1 text-xs font-semibold text-white">
+              Static Lint Score (Pre-Audit)
+            </p>
+            <p className="mt-2 text-xs text-[#7D8C84]">
+              Click <span className="text-[#4AE396]">Run Audit</span> to combine static
+              checks with the 6-metric LLM rubric and Live Adversarial Arena.
             </p>
           </div>
         ) : (
           <>
-            {/* Score Header */}
-            <div className="mb-4 flex items-center gap-4">
+            {/* Hybrid Score Header: LLM Rubric + Deterministic Code Lint */}
+            <div className="mb-3 flex items-center gap-4">
               <span
                 className={`text-5xl font-bold leading-none tracking-tight tabular-nums ${scoreColor(
                   result.audit.overallScore
@@ -1133,6 +1428,38 @@ export default function Home() {
                 </div>
                 <p className="mt-0.5 text-xs text-[#8D9C94]">
                   Fix {issueCount} issues to reach about {result.audit.targetScore}
+                </p>
+              </div>
+            </div>
+
+            {/* Hybrid Breakdown Strip */}
+            <div className="mb-4 grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-[#1A241E] bg-[#111814] px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                  Code Lint (v1→v2)
+                </p>
+                <p className="mt-0.5 font-mono text-xs font-bold text-white">
+                  <span className={scoreColor(result.staticLint?.score ?? liveLint.score)}>
+                    {result.staticLint?.score ?? liveLint.score}
+                  </span>
+                  {" → "}
+                  <span className={scoreColor(result.rewrittenLint?.score ?? 90)}>
+                    {result.rewrittenLint?.score ?? "—"}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-lg border border-[#1A241E] bg-[#111814] px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
+                  Anchor Retention
+                </p>
+                <p
+                  className={`mt-0.5 font-mono text-xs font-bold ${scoreColor(
+                    result.anchorRetention.retentionRate
+                  )}`}
+                >
+                  {result.anchorRetention.total > 0
+                    ? `${result.anchorRetention.preserved.length}/${result.anchorRetention.total} (${result.anchorRetention.retentionRate}%)`
+                    : "100% (No anchors)"}
                 </p>
               </div>
             </div>
@@ -1278,6 +1605,12 @@ export default function Home() {
                   <span>
                     Rewritten: {rewriteWordCount} words (~{result.audit.targetScore}/100)
                   </span>
+                  {result.costEstimate && (
+                    <span>
+                      Cost/1k: ${result.costEstimate.originalPer1kUsd.toFixed(4)} → $
+                      {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
+                    </span>
+                  )}
                   <span className="text-[#F29B9B]">■ Removed</span>
                   <span className="text-[#7BE8AE]">■ Added</span>
                 </div>
@@ -1334,4 +1667,3 @@ export default function Home() {
     </div>
   );
 }
-

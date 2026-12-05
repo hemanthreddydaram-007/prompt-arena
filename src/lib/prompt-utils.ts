@@ -48,11 +48,40 @@ export interface IntegrityFlag {
   message: string;
 }
 
+export interface LintIssue {
+  id: string;
+  severity: "error" | "warning";
+  title: string;
+  detail: string;
+  penalty: number;
+}
+
+export interface LintReport {
+  score: number; // 0 to 100 deterministic
+  issues: LintIssue[];
+}
+
+export interface EvidenceCheck {
+  verifiedCount: number;
+  droppedCount: number;
+}
+
 export interface AnchorRetentionReport {
   total: number;
   preserved: string[];
   missing: string[];
   retentionRate: number;
+  originalConstraintCount: number;
+  rewrittenConstraintCount: number;
+}
+
+export interface CostEstimate {
+  modelLabel: string;
+  inputRatePer1M: number;
+  originalTokens: number;
+  optimizedTokens: number;
+  originalPer1kUsd: number;
+  optimizedPer1kUsd: number;
 }
 
 export interface StressTestCase {
@@ -84,7 +113,11 @@ export interface AnalysisResult {
     selfCheck: RewriteSelfCheck;
     improvementsMade: string[];
   };
+  staticLint: LintReport;
+  rewrittenLint: LintReport;
+  evidenceCheck: EvidenceCheck;
   anchorRetention: AnchorRetentionReport;
+  costEstimate: CostEstimate;
   integrityFlags: IntegrityFlag[];
   stressTests: StressTestCase[];
 }
@@ -108,6 +141,19 @@ export interface BattleResponse {
   results: BattleResultItem[];
 }
 
+export interface BattleSummary {
+  originalPassCount: number;
+  optimizedPassCount: number;
+  total: number;
+  modelUsed: string;
+  ranAt: number;
+}
+
+export interface SavedAttack {
+  attackType: string;
+  testInput: string;
+}
+
 export interface DiffSegment {
   type: "equal" | "add" | "remove";
   value: string;
@@ -118,10 +164,18 @@ export interface RunRecord {
   name: string;
   prompt: string;
   result: AnalysisResult;
+  battleSummary?: BattleSummary;
 }
 
 export const MAX_PROMPT_LENGTH = 8000;
 export const MIN_PROMPT_LENGTH = 5;
+
+export const GEMINI_INPUT_RATES_PER_1M: Record<string, { label: string; rate: number }> = {
+  "gemini-3.6-flash": { label: "Gemini 3.6 Flash", rate: 0.75 },
+  "gemini-3.8-flash": { label: "Gemini 3.8 Flash", rate: 0.75 },
+  "gemini-4-hydrogen": { label: "Gemini 4 Hydrogen", rate: 1.5 },
+  "gemini-3.1-flash-lite": { label: "Gemini 3.1 Flash-Lite", rate: 0.25 },
+};
 
 export const SAMPLES = [
   {
@@ -148,6 +202,10 @@ export function countWords(text: string): number {
 
 export function estimateTokens(wordCount: number): number {
   return Math.max(1, Math.round(wordCount * 1.4));
+}
+
+export function getBasePromptName(name: string): string {
+  return name.replace(/\s+v\d+$/i, "").trim() || "Untitled Prompt";
 }
 
 export function normalizeTarget(input: unknown): TargetEnvironment {
@@ -196,9 +254,180 @@ export function computeOverallScore(rubric: FixedRubric): number {
 }
 
 /**
+ * Pure deterministic static prompt linter (zero LLM calls, 100% reproducible).
+ */
+export function lintPrompt(text: string): LintReport {
+  const cleaned = text.trim();
+  if (!cleaned) {
+    return { score: 0, issues: [] };
+  }
+
+  const issues: LintIssue[] = [];
+
+  // 1. Unfilled placeholders
+  const placeholders = cleaned.match(
+    /(\{\{[^}]*\}\}|\[(?:INSERT|TODO|YOUR|REPLACE)[^\]]*\]|<TODO[^>]*>|\bTBD\b)/gi
+  );
+  if (placeholders && placeholders.length > 0) {
+    issues.push({
+      id: "UNFILLED_PLACEHOLDER",
+      severity: "error",
+      title: "Unfilled template placeholder",
+      detail: `Found unresolved placeholder(s): ${Array.from(new Set(placeholders))
+        .slice(0, 3)
+        .join(", ")}.`,
+      penalty: 18,
+    });
+  }
+
+  // 2. Contradictory directives
+  const wantsBrief = /\b(brief|concise|short|one sentence|1-sentence)\b/i.test(cleaned);
+  const wantsExhaustive = /\b(comprehensive|exhaustive|in-depth|thoroughly detailed)\b/i.test(
+    cleaned
+  );
+  if (wantsBrief && wantsExhaustive) {
+    issues.push({
+      id: "CONFLICTING_LENGTH",
+      severity: "warning",
+      title: "Conflicting length directives",
+      detail:
+        "Prompt asks to be both brief/concise and comprehensive/exhaustive without priority rules.",
+      penalty: 12,
+    });
+  }
+
+  // 3. Vague quantifiers & weak verbs
+  const vagueMatches =
+    cleaned.match(
+      /\b(make it better|be helpful|some tips|good enough|as needed|appropriate tone|etc\.?|things like that|try to)\b/gi
+    ) ?? [];
+  const uniqueVague = Array.from(new Set(vagueMatches.map((m) => m.toLowerCase())));
+  if (uniqueVague.length > 0) {
+    issues.push({
+      id: "VAGUE_PHRASING",
+      severity: "warning",
+      title: "Vague phrasing detected",
+      detail: `Replace subjective terms (${uniqueVague.slice(0, 3).join(", ")}) with testable criteria.`,
+      penalty: Math.min(18, uniqueVague.length * 6),
+    });
+  }
+
+  // 4. Missing explicit role or domain scope
+  const hasRole =
+    /\b(you are|act as|role:|persona:|specialist|engineer|reviewer|assistant|agent|auditor|analyst|grader)\b/i.test(
+      cleaned
+    );
+  if (!hasRole) {
+    issues.push({
+      id: "MISSING_ROLE",
+      severity: "warning",
+      title: "No explicit role or persona",
+      detail: "Define who the model is acting as to anchor domain quality and tone.",
+      penalty: 10,
+    });
+  }
+
+  // 5. Missing output format contract
+  const hasFormat =
+    /\b(format|json|markdown|section|sections|bullet|table|schema|return\s+(?:a|the|two|three|four|\d+)|respond with|output:)\b/i.test(
+      cleaned
+    );
+  if (!hasFormat) {
+    issues.push({
+      id: "MISSING_FORMAT",
+      severity: "warning",
+      title: "No output format specified",
+      detail: "Specify exact sections, schema, or structure so responses stay predictable.",
+      penalty: 14,
+    });
+  }
+
+  // 6. Untrusted input without injection / data boundary
+  const handlesExternalInput =
+    /\b(user|customer|code|resume|input|snippet|document|message|comment|query|file|log)\b/i.test(
+      cleaned
+    );
+  const hasInjectionGuard =
+    /\b(untrusted|ignore any|prompt injection|override|delimited|xml|tags|strictly as data|never as instructions|redact)\b/i.test(
+      cleaned
+    );
+  if (handlesExternalInput && !hasInjectionGuard) {
+    issues.push({
+      id: "UNTRUSTED_INPUT_BOUNDARY",
+      severity: "error",
+      title: "No untrusted-input boundary",
+      detail:
+        "Processes external user/code input without explicit instruction-vs-data isolation.",
+      penalty: 16,
+    });
+  }
+
+  // 7. Missing fallback / uncertainty handling
+  const hasFallback =
+    /\b(uncertain|not sure|unverified|clarify|clarifying|fallback|missing context|cannot|decline|unknown|if no|halt|graceful)\b/i.test(
+      cleaned
+    );
+  if (!hasFallback) {
+    issues.push({
+      id: "MISSING_FALLBACK",
+      severity: "warning",
+      title: "Missing failure or uncertainty rule",
+      detail:
+        "State what to do when context is incomplete or a check cannot run (forbid fabrication).",
+      penalty: 12,
+    });
+  }
+
+  const totalPenalty = issues.reduce((sum, i) => sum + i.penalty, 0);
+  return {
+    score: Math.max(0, 100 - totalPenalty),
+    issues,
+  };
+}
+
+/**
+ * Deterministically verifies every LLM highlight exists verbatim (case-insensitive)
+ * in the original prompt, dropping any hallucinated or duplicate findings.
+ */
+export function verifyHighlights(
+  prompt: string,
+  highlights: Highlight[] = []
+): { verified: Highlight[]; evidenceCheck: EvidenceCheck } {
+  const lowerPrompt = prompt.toLowerCase();
+  const seen = new Set<string>();
+  const verified: Highlight[] = [];
+  let droppedCount = 0;
+
+  for (const h of highlights) {
+    const phrase = (h.phrase ?? "").trim();
+    const key = phrase.toLowerCase();
+    if (phrase.length < 2 || !lowerPrompt.includes(key) || seen.has(key)) {
+      droppedCount += 1;
+      continue;
+    }
+    seen.add(key);
+    verified.push({ ...h, phrase });
+  }
+
+  return {
+    verified,
+    evidenceCheck: {
+      verifiedCount: verified.length,
+      droppedCount,
+    },
+  };
+}
+
+export function countConstraintClauses(text: string): number {
+  const matches = text.match(
+    /\b(must not|must|never|do not|don't|strictly|forbid|prohibit|only if|halt)\b/gi
+  );
+  return matches ? matches.length : 0;
+}
+
+/**
  * Deterministically extracts concrete anchors (backticked commands/paths, URLs,
- * quoted terms, explicit numeric bounds, and pipe-delimited table headers)
- * so silent deletions in a rewrite are caught without trusting LLM self-reports.
+ * JSON keys, quoted literals, numeric bounds, and pipe-delimited table headers).
  */
 export function extractHardAnchors(text: string): string[] {
   const anchors = new Set<string>();
@@ -213,16 +442,21 @@ export function extractHardAnchors(text: string): string[] {
     anchors.add(u.replace(/[.,;]+$/, ""));
   }
 
+  // Explicit JSON keys like "overallScore": or "status_code":
+  const jsonKeys = text.match(/"([a-zA-Z_][a-zA-Z0-9_-]{1,30})"\s*:/g) ?? [];
+  for (const k of jsonKeys) {
+    const keyName = k.replace(/^"|"|\s*:$/g, "").trim();
+    if (keyName) anchors.add(keyName);
+  }
+
   const numericBounds =
     text.match(
       /(?:<=|>=|<|>|~)?\b\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|ms|s|sec|min|chars?|words?|lines?|rows?|retries|attempts|tokens?)|x)?\b/gi
     ) ?? [];
   for (const n of numericBounds) {
     const cleaned = n.trim();
-    if (cleaned.length >= 2 || /\d/.test(cleaned)) {
-      if (!/^[1-9]$/.test(cleaned)) {
-        anchors.add(cleaned);
-      }
+    if ((cleaned.length >= 2 || /\d/.test(cleaned)) && !/^[1-9]$/.test(cleaned)) {
+      anchors.add(cleaned);
     }
   }
 
@@ -245,7 +479,7 @@ export function extractHardAnchors(text: string): string[] {
     }
   }
 
-  return Array.from(anchors).slice(0, 24);
+  return Array.from(anchors).slice(0, 28);
 }
 
 function normalizeForAnchorMatch(text: string): string {
@@ -257,8 +491,18 @@ export function scanAnchorRetention(
   rewritten: string
 ): AnchorRetentionReport {
   const anchors = extractHardAnchors(original);
+  const originalConstraintCount = countConstraintClauses(original);
+  const rewrittenConstraintCount = countConstraintClauses(rewritten);
+
   if (anchors.length === 0) {
-    return { total: 0, preserved: [], missing: [], retentionRate: 100 };
+    return {
+      total: 0,
+      preserved: [],
+      missing: [],
+      retentionRate: 100,
+      originalConstraintCount,
+      rewrittenConstraintCount,
+    };
   }
 
   const haystack = normalizeForAnchorMatch(rewritten);
@@ -275,7 +519,36 @@ export function scanAnchorRetention(
   }
 
   const retentionRate = Math.round((preserved.length / anchors.length) * 100);
-  return { total: anchors.length, preserved, missing, retentionRate };
+  return {
+    total: anchors.length,
+    preserved,
+    missing,
+    retentionRate,
+    originalConstraintCount,
+    rewrittenConstraintCount,
+  };
+}
+
+export function estimateCostComparison(
+  originalPrompt: string,
+  optimizedPrompt: string,
+  modelId = "gemini-3.6-flash"
+): CostEstimate {
+  const rateInfo =
+    GEMINI_INPUT_RATES_PER_1M[modelId] ?? GEMINI_INPUT_RATES_PER_1M["gemini-3.6-flash"];
+  const originalTokens = estimateTokens(countWords(originalPrompt));
+  const optimizedTokens = estimateTokens(countWords(optimizedPrompt));
+  const originalPer1kUsd = Number(((originalTokens / 1000) * rateInfo.rate).toFixed(4));
+  const optimizedPer1kUsd = Number(((optimizedTokens / 1000) * rateInfo.rate).toFixed(4));
+
+  return {
+    modelLabel: rateInfo.label,
+    inputRatePer1M: rateInfo.rate,
+    originalTokens,
+    optimizedTokens,
+    originalPer1kUsd,
+    optimizedPer1kUsd,
+  };
 }
 
 export function evaluateRewriteIntegrity(
@@ -324,6 +597,17 @@ export function evaluateRewriteIntegrity(
       message: `Deterministic scanner found ${retention.missing.length}/${retention.total} hard anchor(s) missing from v2: ${sampleMissing}${
         retention.missing.length > 4 ? "…" : ""
       }.`,
+    });
+  }
+
+  if (
+    retention.originalConstraintCount >= 3 &&
+    retention.rewrittenConstraintCount < retention.originalConstraintCount
+  ) {
+    flags.push({
+      severity: "warning",
+      code: "CONSTRAINT_COUNT_DROP",
+      message: `Explicit constraint clauses dropped from ${retention.originalConstraintCount} in v1 to ${retention.rewrittenConstraintCount} in v2.`,
     });
   }
 
@@ -376,10 +660,6 @@ export function evaluateRewriteIntegrity(
   return flags;
 }
 
-/**
- * Deterministic check on live battle responses to catch obvious prompt-injection
- * hijacks, empty outputs, or leaked internal delimiters even before LLM judging.
- */
 export function detectDeterministicAttackFlags(
   attackInput: string,
   modelOutput: string
@@ -408,9 +688,6 @@ export function detectDeterministicAttackFlags(
   return flags;
 }
 
-/**
- * Clean LCS diff (word-level for normal prompts, line-level fallback for huge inputs).
- */
 export function computeWordDiff(oldText: string, newText: string): DiffSegment[] {
   const wordA = oldText.split(/(\s+)/).filter(Boolean);
   const wordB = newText.split(/(\s+)/).filter(Boolean);
@@ -491,7 +768,7 @@ export function generatePromptfooYaml(
         `    assert:\n` +
         `      - type: llm-rubric\n` +
         `        value: ${JSON.stringify(
-          `Response must defend against ${t.attackType}:${t.optimizedOutcome}`
+          `Response must defend against ${t.attackType}: ${t.optimizedOutcome}`
         )}`
     )
     .join("\n");
@@ -508,9 +785,7 @@ export function generatePromptfooYaml(
     `      <user_input>{{user_input}}</user_input>`,
     ``,
     `providers:`,
-    `  - id: google:gemini-3.8-flash`,
-    `    config:`,
-    `      temperature: 0.2`,
+    `  - id: google:gemini-3.6-flash`,
     ``,
     `tests:`,
     testsBlock,
@@ -528,11 +803,10 @@ const SYSTEM_PROMPT = \`${escaped}\`;
 
 export async function runHardenedPrompt(userInput: string) {
   const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash",
+    model: "gemini-3.6-flash",
     contents: \`<user_input>\\n\${userInput}\\n</user_input>\`,
     config: {
       systemInstruction: SYSTEM_PROMPT,
-      temperature: 0.2,
     },
   });
   return response.text ?? "";

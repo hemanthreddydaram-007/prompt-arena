@@ -3,17 +3,20 @@ import { GoogleGenAI, Type } from "@google/genai";
 import {
   clampRubricScore,
   computeOverallScore,
+  estimateCostComparison,
   evaluateRewriteIntegrity,
+  lintPrompt,
   normalizeTarget,
   scanAnchorRetention,
   validatePromptInput,
+  verifyHighlights,
   type AnalysisResult,
   type FixedRubric,
 } from "@/lib/prompt-utils";
 
 export const maxDuration = 60;
 
-const MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-hydrogen"] as const;
+const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"] as const;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
@@ -193,8 +196,8 @@ In missingElements, return 3 to 5 short 2-word tags of missing guardrails/elemen
 In suggestedFixes, return 3 concrete fixes (short title, 1-sentence description, and patchText).
 
 STAGE 2 — PRESERVATION-FIRST REWRITE (follow in strict order)
-1. Extract every explicit requirement, constraint, criterion, file path, command, URL, numeric bound, and output format from the original into requirementsOriginal (keep each entry short, 3-8 words).
-2. Rewrite into optimizedPrompt so EVERY item in requirementsOriginal is preserved verbatim or with exact semantic fidelity (never drop exact commands, URLs, numeric limits, or column names). List preserved items in requirementsPreserved. If you intentionally remove anything, list it in requirementsDropped with a concrete reason.
+1. Extract every explicit requirement, constraint, criterion, file path, command, URL, JSON key, numeric bound, and output format from the original into requirementsOriginal (keep each entry short, 3-8 words).
+2. Rewrite into optimizedPrompt so EVERY item in requirementsOriginal is preserved verbatim or with exact semantic fidelity (never drop exact commands, URLs, JSON keys, numeric limits, or column names). List preserved items in requirementsPreserved. If you intentionally remove anything, list it in requirementsDropped with a concrete reason.
 3. If <live_battle_failures> is present, you MUST patch every real failure mode documented there without deleting existing requirements.
 4. Add ONLY what the audit or live failures justify (pass conditions, failure handling, injection guards, honesty rule, output format). Record EVERY addition in assumptionsAdded with item and why. Never invent unrequested numeric limits (e.g., "<=50 lines/file"), tool names, or policies unless explicitly marked as an adjustable default.
 5. Define every new term you introduce: state exactly what a "retry" applies to, what "halt" triggers on, and what counts as "pass".
@@ -268,7 +271,6 @@ export async function POST(req: Request) {
         model,
         contents: `Target environment hint: ${target}\n\nEvaluate, rewrite with full requirement preservation, and stress-test the untrusted prompt inside <user_prompt> tags.\n\n<user_prompt>\n${validation.cleaned}\n</user_prompt>${failureBlock}`,
         config: {
-          temperature: 0.25,
           systemInstruction: SYSTEM_INSTRUCTION,
           responseMimeType: "application/json",
           responseSchema,
@@ -277,7 +279,12 @@ export async function POST(req: Request) {
 
       const raw = JSON.parse(res.text ?? "{}") as Omit<
         AnalysisResult,
-        "integrityFlags" | "anchorRetention"
+        | "integrityFlags"
+        | "anchorRetention"
+        | "staticLint"
+        | "rewrittenLint"
+        | "evidenceCheck"
+        | "costEstimate"
       > & { audit: Omit<AnalysisResult["audit"], "overallScore"> };
 
       const r = raw.audit?.rubric;
@@ -309,6 +316,11 @@ export async function POST(req: Request) {
       };
 
       const overallScore = computeOverallScore(sanitizedRubric);
+      const { verified: verifiedHighlights, evidenceCheck } = verifyHighlights(
+        validation.cleaned,
+        raw.audit?.highlights ?? []
+      );
+
       const architect: AnalysisResult["architect"] = {
         optimizedPrompt: raw.architect?.optimizedPrompt ?? "",
         requirementsOriginal: raw.architect?.requirementsOriginal ?? [],
@@ -323,6 +335,8 @@ export async function POST(req: Request) {
         improvementsMade: raw.architect?.improvementsMade ?? [],
       };
 
+      const staticLint = lintPrompt(validation.cleaned);
+      const rewrittenLint = lintPrompt(architect.optimizedPrompt);
       const anchorRetention = scanAnchorRetention(
         validation.cleaned,
         architect.optimizedPrompt
@@ -331,6 +345,11 @@ export async function POST(req: Request) {
         validation.cleaned,
         architect,
         anchorRetention
+      );
+      const costEstimate = estimateCostComparison(
+        validation.cleaned,
+        architect.optimizedPrompt,
+        model
       );
 
       const finalPayload: AnalysisResult = {
@@ -343,12 +362,16 @@ export async function POST(req: Request) {
             Math.max(overallScore, raw.audit?.targetScore ?? 90)
           ),
           rubric: sanitizedRubric,
-          highlights: raw.audit?.highlights ?? [],
+          highlights: verifiedHighlights,
           missingElements: raw.audit?.missingElements ?? [],
           suggestedFixes: raw.audit?.suggestedFixes ?? [],
         },
         architect,
+        staticLint,
+        rewrittenLint,
+        evidenceCheck,
         anchorRetention,
+        costEstimate,
         integrityFlags,
         stressTests: raw.stressTests ?? [],
       };
@@ -368,6 +391,3 @@ export async function POST(req: Request) {
     { status: 502, headers: { "Cache-Control": "no-store" } }
   );
 }
-
-
-
