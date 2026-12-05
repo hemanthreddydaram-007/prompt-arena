@@ -1,3 +1,6 @@
+/**
+ * Tab 2 panel: hardened prompt v2, export actions, and preservation/assumption audit.
+ */
 "use client";
 
 import { Check, CheckCircle2, Code2, Copy, Download } from "lucide-react";
@@ -5,6 +8,73 @@ import { generateGenAiSnippet } from "@/lib/prompt-utils";
 import type { AnalysisResult } from "@/lib/types";
 import { RewriteMetrics } from "./RewriteMetrics";
 import { FOCUS_RING } from "./ui-styles";
+
+function RequirementsAuditGrid({
+  architect,
+}: {
+  architect: AnalysisResult["architect"];
+}) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="rounded-xl border border-line bg-surface p-5">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
+          Preserved Requirements ({architect.requirementsPreserved.length}/
+          {architect.requirementsOriginal.length})
+        </p>
+        <ul className="space-y-2">
+          {architect.requirementsPreserved.map((req, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2 text-xs leading-relaxed text-ink-req"
+            >
+              <CheckCircle2
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>{req}</span>
+            </li>
+          ))}
+        </ul>
+
+        {architect.requirementsDropped.length > 0 && (
+          <div className="mt-4 border-t border-line-subtle pt-3">
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-danger">
+              Dropped ({architect.requirementsDropped.length})
+            </p>
+            <ul className="space-y-2">
+              {architect.requirementsDropped.map((d, idx) => (
+                <li key={idx} className="text-xs text-danger-chip">
+                  <strong>{d.item}:</strong> {d.reason || "No reason given"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-line bg-surface p-5">
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-warn">
+          Added Assumptions &amp; Guardrails ({architect.assumptionsAdded.length})
+        </p>
+        {architect.assumptionsAdded.length === 0 ? (
+          <p className="text-xs text-muted">No extra assumptions were introduced.</p>
+        ) : (
+          <ul className="space-y-2.5">
+            {architect.assumptionsAdded.map((a, idx) => (
+              <li
+                key={idx}
+                className="rounded-lg border border-line-assumption bg-lint-item p-2.5 text-xs"
+              >
+                <p className="font-semibold text-warn-ink">{a.item}</p>
+                <p className="mt-0.5 text-ink-nav">{a.why}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface RewriteTabProps {
   result: AnalysisResult | null;
@@ -16,7 +86,7 @@ interface RewriteTabProps {
 }
 
 /**
- * Tab 2 panel: hardened prompt v2, export actions, and preservation/assumption audit.
+ * Displays the preservation-checked v2 rewrite, export buttons, and requirements audit.
  */
 export function RewriteTab({
   result,
@@ -105,67 +175,7 @@ export function RewriteTab({
             </pre>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-xl border border-line bg-surface p-5">
-              <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
-                Preserved Requirements ({result.architect.requirementsPreserved.length}/
-                {result.architect.requirementsOriginal.length})
-              </p>
-              <ul className="space-y-2">
-                {result.architect.requirementsPreserved.map((req, idx) => (
-                  <li
-                    key={idx}
-                    className="flex items-start gap-2 text-xs leading-relaxed text-ink-req"
-                  >
-                    <CheckCircle2
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
-                      aria-hidden="true"
-                    />
-                    <span>{req}</span>
-                  </li>
-                ))}
-              </ul>
-
-              {result.architect.requirementsDropped.length > 0 && (
-                <div className="mt-4 border-t border-line-subtle pt-3">
-                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-danger">
-                    Dropped ({result.architect.requirementsDropped.length})
-                  </p>
-                  <ul className="space-y-2">
-                    {result.architect.requirementsDropped.map((d, idx) => (
-                      <li key={idx} className="text-xs text-danger-chip">
-                        <strong>{d.item}:</strong> {d.reason || "No reason given"}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-line bg-surface p-5">
-              <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-warn">
-                Added Assumptions &amp; Guardrails (
-                {result.architect.assumptionsAdded.length})
-              </p>
-              {result.architect.assumptionsAdded.length === 0 ? (
-                <p className="text-xs text-muted">
-                  No extra assumptions were introduced.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {result.architect.assumptionsAdded.map((a, idx) => (
-                    <li
-                      key={idx}
-                      className="rounded-lg border border-line-assumption bg-lint-item p-2.5 text-xs"
-                    >
-                      <p className="font-semibold text-warn-ink">{a.item}</p>
-                      <p className="mt-0.5 text-ink-nav">{a.why}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+          <RequirementsAuditGrid architect={result.architect} />
         </>
       )}
     </div>

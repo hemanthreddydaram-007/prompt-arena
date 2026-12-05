@@ -1,6 +1,9 @@
+/**
+ * Hook for progressive one-attack-per-request Live Adversarial Arena battles.
+ */
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type {
   ApiErrorBody,
   BattleApiResponse,
@@ -10,6 +13,7 @@ import type {
   BattleSummary,
   SavedAttack,
 } from "@/lib/types";
+import { useAbortableRequest, type RequestHandle } from "./useAbortableRequest";
 
 interface RunBattleParams {
   originalPrompt: string;
@@ -49,7 +53,6 @@ async function postSingleBattleAttack(
   });
   const raw = await res.text();
   if (signal.aborted) return {};
-
   let data: Partial<BattleApiResponse> & Partial<ApiErrorBody>;
   try {
     data = JSON.parse(raw);
@@ -62,123 +65,98 @@ async function postSingleBattleAttack(
   return data;
 }
 
+async function runAttackSequence(
+  params: RunBattleParams,
+  handle: RequestHandle,
+  onProgress: (text: string) => void,
+  onSnapshot: (snap: BattleResponse) => void
+): Promise<{ collected: BattleResultItem[]; lastModel: string | null } | null> {
+  const collected: BattleResultItem[] = [];
+  let totalDuration = 0;
+  let lastModel: string | null = null;
+  let lastV1Model: string | undefined;
+  let lastV2Model: string | undefined;
+
+  for (let i = 0; i < params.attacks.length; i++) {
+    if (!handle.isCurrent()) return null;
+    const attack = params.attacks[i];
+    onProgress(`Attack ${i + 1}/${params.attacks.length}...`);
+    const data = await postSingleBattleAttack(
+      {
+        originalPrompt: params.originalPrompt,
+        optimizedPrompt: params.optimizedPrompt,
+        attack: { attackType: attack.attackType, testInput: attack.testInput },
+      },
+      i,
+      handle.signal
+    );
+    if (!handle.isCurrent()) return null;
+    if (data.item) collected.push(data.item);
+    totalDuration += data.durationMs ?? 0;
+    if (data.modelUsed) lastModel = data.modelUsed;
+    if (data.v1Model) lastV1Model = data.v1Model;
+    if (data.v2Model) lastV2Model = data.v2Model;
+    onSnapshot(
+      buildSnapshot(collected, totalDuration, lastModel, lastV1Model, lastV2Model)
+    );
+  }
+  return { collected, lastModel };
+}
+
 /**
- * Streams one attack per POST /api/battle request with AbortController cancellation,
- * stale-request guards, and unmount safety.
+ * Streams one attack per POST /api/battle request with AbortController cancellation
+ * and stale-request guards.
  */
 export function useLiveBattle() {
   const [battleLoading, setBattleLoading] = useState(false);
   const [battleError, setBattleError] = useState("");
   const [battleProgress, setBattleProgress] = useState("");
   const [battleResult, setBattleResult] = useState<BattleResponse | null>(null);
-
-  const mountedRef = useRef(true);
-  const abortRef = useRef<AbortController | null>(null);
-  const requestIdRef = useRef(0);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      abortRef.current?.abort();
-    };
+  const clearBattle = useCallback(() => {
+    setBattleLoading(false);
+    setBattleProgress("");
   }, []);
+  const {
+    startRequest,
+    abort: abortBattle,
+    isAbortedError,
+  } = useAbortableRequest(clearBattle);
 
-  const abortBattle = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    if (mountedRef.current) {
-      setBattleLoading(false);
-      setBattleProgress("");
-    }
-  }, []);
+  const runLiveBattle = useCallback(
+    async (params: RunBattleParams) => {
+      if (params.attacks.length === 0) return;
+      const handle = startRequest();
+      setBattleLoading(true);
+      setBattleError("");
+      setBattleResult(null);
 
-  const runLiveBattle = useCallback(async (params: RunBattleParams) => {
-    if (params.attacks.length === 0) return;
-
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const reqId = ++requestIdRef.current;
-
-    setBattleLoading(true);
-    setBattleError("");
-    setBattleResult(null);
-
-    const collected: BattleResultItem[] = [];
-    let totalDuration = 0;
-    let lastModel: string | null = null;
-    let lastV1Model: string | undefined;
-    let lastV2Model: string | undefined;
-
-    try {
-      for (let i = 0; i < params.attacks.length; i++) {
-        if (
-          controller.signal.aborted ||
-          !mountedRef.current ||
-          requestIdRef.current !== reqId
-        ) {
-          return;
-        }
-        const attack = params.attacks[i];
-        setBattleProgress(`Attack ${i + 1}/${params.attacks.length}...`);
-        const data = await postSingleBattleAttack(
-          {
-            originalPrompt: params.originalPrompt,
-            optimizedPrompt: params.optimizedPrompt,
-            attack: { attackType: attack.attackType, testInput: attack.testInput },
-          },
-          i,
-          controller.signal
+      try {
+        const outcome = await runAttackSequence(
+          params,
+          handle,
+          setBattleProgress,
+          setBattleResult
         );
-        if (
-          controller.signal.aborted ||
-          !mountedRef.current ||
-          requestIdRef.current !== reqId
-        ) {
-          return;
-        }
-        if (data.item) collected.push(data.item);
-        totalDuration += data.durationMs ?? 0;
-        if (data.modelUsed) lastModel = data.modelUsed;
-        if (data.v1Model) lastV1Model = data.v1Model;
-        if (data.v2Model) lastV2Model = data.v2Model;
-        setBattleResult(
-          buildSnapshot(collected, totalDuration, lastModel, lastV1Model, lastV2Model)
-        );
-      }
-
-      if (
-        !controller.signal.aborted &&
-        mountedRef.current &&
-        requestIdRef.current === reqId
-      ) {
+        if (!outcome || !handle.isCurrent()) return;
         params.onComplete(params.attacks, {
-          originalPassCount: collected.filter((r) => r.originalPassed).length,
-          optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
-          total: collected.length,
-          modelUsed: lastModel ?? "Unknown",
+          originalPassCount: outcome.collected.filter((r) => r.originalPassed).length,
+          optimizedPassCount: outcome.collected.filter((r) => r.optimizedPassed).length,
+          total: outcome.collected.length,
+          modelUsed: outcome.lastModel ?? "Unknown",
           ranAt: Date.now(),
         });
+      } catch (err: unknown) {
+        if (!isAbortedError(err, handle)) {
+          setBattleError(
+            err instanceof Error ? err.message : "Failed to execute live battle."
+          );
+        }
+      } finally {
+        if (handle.isCurrent()) clearBattle();
       }
-    } catch (err: unknown) {
-      const aborted =
-        controller.signal.aborted ||
-        !mountedRef.current ||
-        requestIdRef.current !== reqId ||
-        (err instanceof DOMException && err.name === "AbortError");
-      if (!aborted) {
-        setBattleError(
-          err instanceof Error ? err.message : "Failed to execute live battle."
-        );
-      }
-    } finally {
-      if (mountedRef.current && requestIdRef.current === reqId) {
-        setBattleLoading(false);
-        setBattleProgress("");
-      }
-    }
-  }, []);
+    },
+    [clearBattle, isAbortedError, startRequest]
+  );
 
   return useMemo(
     () => ({

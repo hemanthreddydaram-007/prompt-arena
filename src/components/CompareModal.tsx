@@ -1,9 +1,103 @@
+/**
+ * Native <dialog> modal for Inline Word Diff and Side-by-Side v1/v2 comparison.
+ */
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { AnalysisResult, DiffSegment } from "@/lib/types";
 import { FOCUS_RING } from "./ui-styles";
+
+function CompareDiffView({
+  wordCount,
+  rewriteWordCount,
+  result,
+  wordDiffSegments,
+}: {
+  wordCount: number;
+  rewriteWordCount: number;
+  result: AnalysisResult;
+  wordDiffSegments: DiffSegment[];
+}) {
+  return (
+    <div className="max-h-[70vh] overflow-y-auto p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-muted-strong">
+        <span>
+          Original: {wordCount} words ({result.audit.overallScore}/100)
+        </span>
+        <span>
+          Rewritten: {rewriteWordCount} words (~{result.audit.targetScore}/100)
+        </span>
+        {result.costEstimate && (
+          <span>
+            Cost/1k: ${result.costEstimate.originalPer1kUsd.toFixed(4)} → $
+            {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
+          </span>
+        )}
+        <span className="text-danger-soft">■ Removed</span>
+        <span className="text-accent-soft">■ Added</span>
+      </div>
+      <div className="whitespace-pre-wrap rounded-xl border border-line-subtle bg-well p-4 font-mono text-xs leading-7 text-ink-diff">
+        {wordDiffSegments.map((seg, idx) => {
+          if (seg.type === "remove") {
+            return (
+              <del
+                key={idx}
+                className="rounded bg-danger/20 px-0.5 text-danger-del line-through"
+              >
+                {seg.value}
+              </del>
+            );
+          }
+          if (seg.type === "add") {
+            return (
+              <ins
+                key={idx}
+                className="rounded bg-accent/15 px-0.5 text-accent-ins no-underline"
+              >
+                {seg.value}
+              </ins>
+            );
+          }
+          return <span key={idx}>{seg.value}</span>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function CompareSplitView({
+  prompt,
+  wordCount,
+  rewriteWordCount,
+  result,
+}: {
+  prompt: string;
+  wordCount: number;
+  rewriteWordCount: number;
+  result: AnalysisResult;
+}) {
+  return (
+    <div className="grid max-h-[70vh] divide-y divide-line-subtle overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
+      <div className="p-5">
+        <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-warn">
+          Original ({result.audit.overallScore}/100 · {wordCount} words)
+        </p>
+        <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split-muted">
+          {prompt}
+        </pre>
+      </div>
+      <div className="bg-split-accent p-5">
+        <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-accent">
+          Hardened Rewrite (~{result.audit.targetScore}/100 · {rewriteWordCount} words)
+        </p>
+        <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split">
+          {result.architect.optimizedPrompt}
+        </pre>
+      </div>
+    </div>
+  );
+}
 
 interface CompareModalProps {
   open: boolean;
@@ -20,7 +114,7 @@ interface CompareModalProps {
 }
 
 /**
- * Native <dialog> modal for Inline Word Diff and Side-by-Side v1/v2 comparison.
+ * Accessible comparison modal backed by native HTML <dialog>.
  */
 export function CompareModal({
   open,
@@ -45,18 +139,12 @@ export function CompareModal({
 
     if (open && result) {
       wasOpenRef.current = true;
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-      const frame = window.requestAnimationFrame(() => {
-        closeBtnRef.current?.focus();
-      });
+      if (!dialog.open) dialog.showModal();
+      const frame = window.requestAnimationFrame(() => closeBtnRef.current?.focus());
       return () => window.cancelAnimationFrame(frame);
     }
 
-    if (dialog.open) {
-      dialog.close();
-    }
+    if (dialog.open) dialog.close();
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
       triggerRef.current?.focus();
@@ -122,69 +210,19 @@ export function CompareModal({
           </div>
 
           {compareMode === "diff" ? (
-            <div className="max-h-[70vh] overflow-y-auto p-5">
-              <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-muted-strong">
-                <span>
-                  Original: {wordCount} words ({result.audit.overallScore}/100)
-                </span>
-                <span>
-                  Rewritten: {rewriteWordCount} words (~{result.audit.targetScore}/100)
-                </span>
-                {result.costEstimate && (
-                  <span>
-                    Cost/1k: ${result.costEstimate.originalPer1kUsd.toFixed(4)} → $
-                    {result.costEstimate.optimizedPer1kUsd.toFixed(4)}
-                  </span>
-                )}
-                <span className="text-danger-soft">■ Removed</span>
-                <span className="text-accent-soft">■ Added</span>
-              </div>
-              <div className="whitespace-pre-wrap rounded-xl border border-line-subtle bg-well p-4 font-mono text-xs leading-7 text-ink-diff">
-                {wordDiffSegments.map((seg, idx) => {
-                  if (seg.type === "remove") {
-                    return (
-                      <del
-                        key={idx}
-                        className="rounded bg-danger/20 px-0.5 text-danger-del line-through"
-                      >
-                        {seg.value}
-                      </del>
-                    );
-                  }
-                  if (seg.type === "add") {
-                    return (
-                      <ins
-                        key={idx}
-                        className="rounded bg-accent/15 px-0.5 text-accent-ins no-underline"
-                      >
-                        {seg.value}
-                      </ins>
-                    );
-                  }
-                  return <span key={idx}>{seg.value}</span>;
-                })}
-              </div>
-            </div>
+            <CompareDiffView
+              wordCount={wordCount}
+              rewriteWordCount={rewriteWordCount}
+              result={result}
+              wordDiffSegments={wordDiffSegments}
+            />
           ) : (
-            <div className="grid max-h-[70vh] divide-y divide-line-subtle overflow-y-auto md:grid-cols-2 md:divide-x md:divide-y-0">
-              <div className="p-5">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-warn">
-                  Original ({result.audit.overallScore}/100 · {wordCount} words)
-                </p>
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split-muted">
-                  {prompt}
-                </pre>
-              </div>
-              <div className="bg-split-accent p-5">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-accent">
-                  Hardened Rewrite (~{result.audit.targetScore}/100 · {rewriteWordCount}{" "}
-                  words)
-                </p>
-                <pre className="whitespace-pre-wrap font-mono text-xs leading-6 text-ink-split">
-                  {result.architect.optimizedPrompt}
-                </pre>
-              </div>
-            </div>
+            <CompareSplitView
+              prompt={prompt}
+              wordCount={wordCount}
+              rewriteWordCount={rewriteWordCount}
+              result={result}
+            />
           )}
         </div>
       )}

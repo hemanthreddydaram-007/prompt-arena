@@ -1,14 +1,14 @@
 import { MIN_ATTEMPT_BUDGET_MS } from "./config.ts";
 import { withTimeout } from "./http.ts";
 
-export interface GenerateContentConfigLike {
+interface GenerateContentConfigLike {
   systemInstruction?: string;
   responseMimeType?: string;
   responseSchema?: unknown;
   maxOutputTokens?: number;
 }
 
-export interface GenerateContentResponseLike {
+interface GenerateContentResponseLike {
   text?: string;
   candidates?: Array<{ finishReason?: string }>;
 }

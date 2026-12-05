@@ -1,3 +1,6 @@
+/**
+ * Top action bar and accessible ARIA evaluation-stage tablist.
+ */
 "use client";
 
 import { useRef, type KeyboardEvent, type RefObject } from "react";
@@ -5,7 +8,91 @@ import { Loader2 } from "lucide-react";
 import type { BattleResponse, TargetEnvironment } from "@/lib/types";
 import { FOCUS_RING, TABS, scoreColor, type TabId } from "./ui-styles";
 
-interface WorkspaceHeaderProps {
+interface StageTabListProps {
+  activeTab: TabId;
+  onTabChange: (tab: TabId) => void;
+  errorFlagCount: number;
+  battleResult: BattleResponse | null;
+}
+
+function StageTabList({
+  activeTab,
+  onTabChange,
+  errorFlagCount,
+  battleResult,
+}: StageTabListProps) {
+  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
+    audit: null,
+    rewrite: null,
+    stress: null,
+  });
+
+  const rewriteLabel =
+    errorFlagCount > 0
+      ? `2 Rewrite (${errorFlagCount} flag${errorFlagCount > 1 ? "s" : ""})`
+      : "2 Rewrite";
+  const stressLabel = battleResult
+    ? `3 Arena (Live ${battleResult.optimizedPassCount}/${battleResult.results.length})`
+    : "3 Arena & Stress-test";
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "audit", label: "1 Audit" },
+    { id: "rewrite", label: rewriteLabel },
+    { id: "stress", label: stressLabel },
+  ];
+
+  function handleTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, idx: number) {
+    const keyMap: Record<string, number> = {
+      ArrowRight: (idx + 1) % TABS.length,
+      ArrowLeft: (idx - 1 + TABS.length) % TABS.length,
+      Home: 0,
+      End: TABS.length - 1,
+    };
+    const nextIdx = keyMap[e.key];
+    if (nextIdx === undefined) return;
+    e.preventDefault();
+    const nextTab = TABS[nextIdx];
+    onTabChange(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Evaluation stages"
+      className="flex items-center gap-6 border-b border-line-subtle px-6"
+    >
+      {tabs.map((tab, idx) => {
+        const selected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            ref={(el) => {
+              tabRefs.current[tab.id] = el;
+            }}
+            id={`tab-${tab.id}`}
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`panel-${tab.id}`}
+            tabIndex={selected ? 0 : -1}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            className={`relative rounded-sm py-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
+              selected ? "text-white" : "text-muted hover:text-ink-tab-hover"
+            }`}
+          >
+            {tab.label}
+            {selected && (
+              <span className="bg-accent absolute right-0 bottom-0 left-0 h-[2px]" />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface WorkspaceHeaderProps extends StageTabListProps {
   title: string;
   onTitleChange: (title: string) => void;
   wordCount: number;
@@ -20,14 +107,10 @@ interface WorkspaceHeaderProps {
   onRunAudit: () => void;
   onOpenCompare: () => void;
   compareTriggerRef: RefObject<HTMLButtonElement | null>;
-  activeTab: TabId;
-  onTabChange: (tab: TabId) => void;
-  errorFlagCount: number;
-  battleResult: BattleResponse | null;
 }
 
 /**
- * Top action bar and accessible ARIA evaluation-stage tablist.
+ * Header bar with title editor, target selector, Diff & Compare, Run Audit, and tabs.
  */
 export function WorkspaceHeader({
   title,
@@ -49,43 +132,6 @@ export function WorkspaceHeader({
   errorFlagCount,
   battleResult,
 }: WorkspaceHeaderProps) {
-  const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
-    audit: null,
-    rewrite: null,
-    stress: null,
-  });
-
-  const tabs: { id: TabId; label: string }[] = [
-    { id: "audit", label: "1 Audit" },
-    {
-      id: "rewrite",
-      label:
-        errorFlagCount > 0
-          ? `2 Rewrite (${errorFlagCount} flag${errorFlagCount > 1 ? "s" : ""})`
-          : "2 Rewrite",
-    },
-    {
-      id: "stress",
-      label: battleResult
-        ? `3 Arena (Live ${battleResult.optimizedPassCount}/${battleResult.results.length})`
-        : "3 Arena & Stress-test",
-    },
-  ];
-
-  function handleTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, idx: number) {
-    let nextIdx = -1;
-    if (e.key === "ArrowRight") nextIdx = (idx + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + TABS.length) % TABS.length;
-    else if (e.key === "Home") nextIdx = 0;
-    else if (e.key === "End") nextIdx = TABS.length - 1;
-    if (nextIdx !== -1) {
-      e.preventDefault();
-      const nextTab = TABS[nextIdx];
-      onTabChange(nextTab);
-      tabRefs.current[nextTab]?.focus();
-    }
-  }
-
   return (
     <>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-6 py-4">
@@ -141,39 +187,12 @@ export function WorkspaceHeader({
         </div>
       </header>
 
-      <div
-        role="tablist"
-        aria-label="Evaluation stages"
-        className="flex items-center gap-6 border-b border-line-subtle px-6"
-      >
-        {tabs.map((tab, idx) => {
-          const selected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                tabRefs.current[tab.id] = el;
-              }}
-              id={`tab-${tab.id}`}
-              role="tab"
-              aria-selected={selected}
-              aria-controls={`panel-${tab.id}`}
-              tabIndex={selected ? 0 : -1}
-              type="button"
-              onClick={() => onTabChange(tab.id)}
-              onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative rounded-sm py-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
-                selected ? "text-white" : "text-muted hover:text-ink-tab-hover"
-              }`}
-            >
-              {tab.label}
-              {selected && (
-                <span className="bg-accent absolute right-0 bottom-0 left-0 h-[2px]" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+      <StageTabList
+        activeTab={activeTab}
+        onTabChange={onTabChange}
+        errorFlagCount={errorFlagCount}
+        battleResult={battleResult}
+      />
     </>
   );
 }

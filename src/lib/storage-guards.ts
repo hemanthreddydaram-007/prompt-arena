@@ -58,7 +58,7 @@ export function isValidRunRecord(value: unknown): value is RunRecord {
 /**
  * Runtime type guard for a single SavedAttack entry.
  */
-export function isValidSavedAttack(value: unknown): value is SavedAttack {
+function isValidSavedAttack(value: unknown): value is SavedAttack {
   return (
     isPlainObject(value) &&
     typeof value.attackType === "string" &&
@@ -106,11 +106,10 @@ export function parseStoredSuites(raw: string | null): Record<string, SavedAttac
     if (!isPlainObject(parsed)) return {};
     const safe: Record<string, SavedAttack[]> = {};
     for (const [family, entries] of Object.entries(parsed)) {
-      if (Array.isArray(entries)) {
-        const validEntries = entries.filter(isValidSavedAttack);
-        if (validEntries.length > 0) {
-          safe[family] = validEntries;
-        }
+      if (!Array.isArray(entries)) continue;
+      const validEntries = entries.filter(isValidSavedAttack);
+      if (validEntries.length > 0) {
+        safe[family] = validEntries;
       }
     }
     return safe;

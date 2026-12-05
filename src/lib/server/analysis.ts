@@ -58,7 +58,7 @@ function sanitizeRubricMetric(value: unknown): RubricMetric {
 /**
  * Sanitizes and clamps the 6-dimension rubric from untrusted model JSON.
  */
-export function sanitizeRubric(rawRubric: unknown): FixedRubric {
+function sanitizeRubric(rawRubric: unknown): FixedRubric {
   const r = isPlainObject(rawRubric) ? rawRubric : {};
   return {
     clarity: sanitizeRubricMetric(r.clarity),
@@ -170,7 +170,7 @@ export function validateAnalyzeBody(body: Record<string, unknown>):
  * Combines sanitized model output with deterministic lint, evidence, anchor,
  * integrity, and cost checks.
  */
-export function buildAnalysisResult(params: {
+function buildAnalysisResult(params: {
   raw: unknown;
   originalPrompt: string;
   target: TargetEnvironment;

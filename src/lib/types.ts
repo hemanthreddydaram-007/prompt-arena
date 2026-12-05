@@ -36,7 +36,7 @@ export interface AddedAssumption {
   why: string;
 }
 
-export interface RewriteSelfCheck {
+interface RewriteSelfCheck {
   lostContent: boolean;
   undefinedTerms: string[];
   genericBoilerplate: string[];

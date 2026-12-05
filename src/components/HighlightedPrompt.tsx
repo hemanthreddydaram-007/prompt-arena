@@ -1,6 +1,10 @@
+/**
+ * Renders server-verified verbatim highlights with keyboard-focusable tooltips.
+ */
 "use client";
 
 import type { Highlight } from "@/lib/types";
+import { getTooltipHandlers } from "./ui-styles";
 
 interface HighlightedPromptProps {
   segments: { text: string; highlight: Highlight | null }[];
@@ -9,8 +13,7 @@ interface HighlightedPromptProps {
 }
 
 /**
- * Renders server-verified verbatim highlights with keyboard-focusable and
- * Escape-dismissible reason tooltips.
+ * Renders prompt text with underlined, tooltip-annotated audit highlights.
  */
 export function HighlightedPrompt({
   segments,
@@ -29,16 +32,7 @@ export function HighlightedPrompt({
             key={idx}
             tabIndex={0}
             aria-describedby={`tip-${tipId}`}
-            onFocus={() => onDismissTooltip(null)}
-            onBlur={() => onDismissTooltip(null)}
-            onMouseEnter={() => onDismissTooltip(null)}
-            onMouseLeave={() => onDismissTooltip(null)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                onDismissTooltip(tipId);
-              }
-            }}
+            {...getTooltipHandlers(tipId, onDismissTooltip)}
             className={`group relative cursor-help rounded-sm px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               isMissing
                 ? "border-b-2 border-danger bg-danger/20 text-danger-ink"

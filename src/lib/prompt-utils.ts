@@ -1,9 +1,4 @@
 ﻿export type * from "./types.ts";
-export {
-  GEMINI_INPUT_RATES_PER_1M,
-  MAX_PROMPT_LENGTH,
-  MIN_PROMPT_LENGTH,
-} from "./config.ts";
 export { SAMPLES } from "./samples.ts";
 export {
   getBasePromptName,

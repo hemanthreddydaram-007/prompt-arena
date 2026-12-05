@@ -2,7 +2,7 @@ import { isPlainObject } from "../prompt-utils.ts";
 import type { ApiErrorBody } from "../types.ts";
 import type { RateLimiter } from "./rate-limit.ts";
 
-export const NO_STORE_HEADERS: Readonly<Record<string, string>> = {
+const NO_STORE_HEADERS: Readonly<Record<string, string>> = {
   "Cache-Control": "no-store",
 };
 
