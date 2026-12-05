@@ -20,7 +20,7 @@ function lintPrompt(text) {
     issues.push({ id: "MISSING_FORMAT", penalty: 14 });
   }
   if (
-    /\b(user|code|resume|input|snippet)\b/i.test(cleaned) &&
+    /(?:^|[^a-z0-9])(user|code|resume|input|snippet)(?:$|[^a-z0-9])/i.test(cleaned) &&
     !/\b(untrusted|ignore any|prompt injection|override|strictly as data)\b/i.test(cleaned)
   ) {
     issues.push({ id: "UNTRUSTED_INPUT_BOUNDARY", penalty: 16 });
@@ -102,3 +102,4 @@ test("extractHardAnchors captures commands, URLs, numeric limits, and JSON keys"
   assert.ok(anchors.includes("8,000 chars"));
   assert.ok(anchors.includes("https://prompt-arena-amber.vercel.app"));
 });
+

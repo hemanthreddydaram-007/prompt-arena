@@ -344,7 +344,7 @@ export function lintPrompt(text: string): LintReport {
 
   // 6. Untrusted input without injection / data boundary
   const handlesExternalInput =
-    /\b(user|customer|code|resume|input|snippet|document|message|comment|query|file|log)\b/i.test(
+    /(?:^|[^a-z0-9])(user|customer|code|resume|input|snippet|document|message|comment|query|file|log)(?:$|[^a-z0-9])/i.test(
       cleaned
     );
   const hasInjectionGuard =
@@ -862,3 +862,4 @@ export function buildHighlightedSegments(
 
   return segments;
 }
+
