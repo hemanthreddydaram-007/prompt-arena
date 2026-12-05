@@ -62,11 +62,11 @@ function ArenaSummaryHeader({ battleResult }: { battleResult: BattleResponse | n
   return (
     <div>
       <div className="flex items-center gap-2">
-        <span className="text-xs font-bold text-white">
+        <h2 className="text-xs font-bold text-white">
           {battleResult
             ? "Live Adversarial Arena — Real Model Outputs"
             : "Predicted Stress-Tests (Simulated)"}
-        </span>
+        </h2>
         <span
           className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
             battleResult ? "bg-live-badge-bg text-accent" : "bg-warn-badge-bg text-warn"
@@ -98,7 +98,7 @@ function ArenaActionBar({
       <ArenaSummaryHeader battleResult={battleResult} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="sr-only" aria-live="polite">
+        <span role="status" className="sr-only" aria-live="polite">
           {battleLoading ? progressLabel : ""}
         </span>
         {battleResult && liveV2Failures > 0 && (
@@ -157,7 +157,8 @@ export function ArenaTab(props: ArenaTabProps) {
       id="panel-stress"
       role="tabpanel"
       aria-labelledby="tab-stress"
-      className="space-y-4"
+      tabIndex={!result ? 0 : undefined}
+      className={`space-y-4 rounded-lg ${!result ? FOCUS_RING : ""}`}
     >
       {!result ? (
         <p className="text-xs text-muted">

@@ -596,3 +596,65 @@ test("extractHardAnchors handles multiple URL formats and ignores malformed non-
     "http:// https:// ftp://other.example/file not-a-url://foo http://   ";
   assert.deepEqual(extractHardAnchors(malformed), []);
 });
+
+test("accessibility contracts wire skip link, heading hierarchy, live regions, dialog, and ARIA tabs", () => {
+  const readUi = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
+
+  // A. Skip link -> single focusable #main-content workspace & primary h1
+  const page = readUi("../app/page.tsx");
+  assert.match(page, /href="#main-content"/);
+  assert.match(page, /Skip to main content/);
+  assert.match(page, /sr-only\s+focus:not-sr-only/);
+  assert.equal((page.match(/id="main-content"/g) ?? []).length, 1);
+  assert.match(page, /<main[\s\S]*id="main-content"[\s\S]*tabIndex=\{-1\}/);
+  assert.match(page, /role="alert"/);
+
+  const sidebar = readUi("../components/SidebarNav.tsx");
+  assert.match(sidebar, /<h1[^>]*>PromptArena<\/h1>/);
+
+  // B. Always-mounted polite live regions for copy, audit, lint, and battle states
+  const lintPanel = readUi("../components/LintPanel.tsx");
+  assert.match(lintPanel, /role="status"[^>]*aria-live="polite"/);
+
+  const rewriteTab = readUi("../components/RewriteTab.tsx");
+  assert.match(rewriteTab, /role="status"[^>]*aria-live="polite"/);
+  assert.match(rewriteTab, /copied to clipboard\./);
+  assert.match(rewriteTab, /aria-label="Download promptfoo\.yaml"/);
+
+  const inspector = readUi("../components/InspectorPanel.tsx");
+  assert.match(inspector, /role="status"[^>]*aria-live="polite"/);
+  assert.match(inspector, /Running preservation audit\.\.\./);
+  assert.match(inspector, /Audit complete\./);
+
+  const arenaTab = readUi("../components/ArenaTab.tsx");
+  assert.match(arenaTab, /role="status"[^>]*aria-live="polite"/);
+
+  // C. Native modal <dialog>, accessible title, Escape dismissal, and focus restoration
+  const modal = readUi("../components/CompareModal.tsx");
+  assert.match(modal, /<dialog/);
+  assert.match(modal, /aria-labelledby="compare-title"/);
+  assert.match(modal, /<h2 id="compare-title"/);
+  assert.match(modal, /onCancel=/);
+  assert.match(modal, /aria-label="Close comparison dialog"/);
+  assert.match(modal, /trigger\.focus\(\)/);
+
+  // D. Tablist, tab, and tabpanel ID/attribute contracts
+  const header = readUi("../components/WorkspaceHeader.tsx");
+  const auditTab = readUi("../components/AuditTab.tsx");
+  assert.match(header, /role="tablist"/);
+  assert.match(header, /role="tab"/);
+  assert.match(header, /aria-selected=\{selected\}/);
+  assert.match(header, /aria-controls=\{`panel-\$\{tab\.id\}`\}/);
+  for (const [id, src] of [
+    ["audit", auditTab],
+    ["rewrite", rewriteTab],
+    ["stress", arenaTab],
+  ]) {
+    assert.ok(src.includes(`id="panel-${id}"`), `Missing panel-${id}`);
+    assert.ok(src.includes('role="tabpanel"'), `Missing tabpanel role in ${id}`);
+    assert.ok(
+      src.includes(`aria-labelledby="tab-${id}"`),
+      `Missing labelledby tab-${id}`
+    );
+  }
+});

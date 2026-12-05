@@ -17,10 +17,10 @@ function RequirementsAuditGrid({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="rounded-xl border border-line bg-surface p-5">
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
+        <h2 className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted">
           Preserved Requirements ({architect.requirementsPreserved.length}/
           {architect.requirementsOriginal.length})
-        </p>
+        </h2>
         <ul className="space-y-2">
           {architect.requirementsPreserved.map((req, idx) => (
             <li
@@ -38,9 +38,9 @@ function RequirementsAuditGrid({
 
         {architect.requirementsDropped.length > 0 && (
           <div className="mt-4 border-t border-line-subtle pt-3">
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-danger">
+            <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-danger">
               Dropped ({architect.requirementsDropped.length})
-            </p>
+            </h3>
             <ul className="space-y-2">
               {architect.requirementsDropped.map((d, idx) => (
                 <li key={idx} className="text-xs text-danger-chip">
@@ -53,9 +53,9 @@ function RequirementsAuditGrid({
       </div>
 
       <div className="rounded-xl border border-line bg-surface p-5">
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-warn">
+        <h2 className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-warn">
           Added Assumptions &amp; Guardrails ({architect.assumptionsAdded.length})
-        </p>
+        </h2>
         {architect.assumptionsAdded.length === 0 ? (
           <p className="text-xs text-muted">No extra assumptions were introduced.</p>
         ) : (
@@ -96,12 +96,20 @@ export function RewriteTab({
   onCopy,
   onDownloadPromptfoo,
 }: RewriteTabProps) {
+  const copyAnnouncement =
+    copiedMode === "sdk"
+      ? "SDK snippet copied to clipboard."
+      : copiedMode === "prompt"
+        ? "Hardened system prompt copied to clipboard."
+        : "";
+
   return (
     <div
       id="panel-rewrite"
       role="tabpanel"
       aria-labelledby="tab-rewrite"
-      className="space-y-5"
+      tabIndex={!result ? 0 : undefined}
+      className={`space-y-5 rounded-lg ${!result ? FOCUS_RING : ""}`}
     >
       {!result ? (
         <p className="text-xs text-muted">
@@ -114,9 +122,9 @@ export function RewriteTab({
           <div className="overflow-hidden rounded-xl border border-line bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-5 py-3">
               <div className="flex items-center gap-2.5">
-                <span className="text-xs font-semibold text-white">
+                <h2 className="text-xs font-semibold text-white">
                   Hardened System Prompt (v2)
-                </span>
+                </h2>
                 {lengthRatio && (
                   <span className="rounded bg-btn-hover px-2 py-0.5 text-[11px] font-medium text-muted-strong">
                     {rewriteWordCount} words ({lengthRatio}x)
@@ -124,8 +132,12 @@ export function RewriteTab({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <span role="status" aria-live="polite" className="sr-only">
+                  {copyAnnouncement}
+                </span>
                 <button
                   type="button"
+                  aria-label="Download promptfoo.yaml"
                   onClick={onDownloadPromptfoo}
                   className={`inline-flex items-center gap-1.5 rounded-md border border-line-accent-btn bg-btn-accent-bg px-2.5 py-1 text-xs font-medium text-accent transition hover:bg-btn-accent-hover ${FOCUS_RING}`}
                 >

@@ -147,7 +147,10 @@ export function CompareModal({
     if (dialog.open) dialog.close();
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
-      triggerRef.current?.focus();
+      const trigger = triggerRef.current;
+      if (trigger?.isConnected && !trigger.disabled) {
+        trigger.focus();
+      }
     }
   }, [open, result, triggerRef]);
 
