@@ -211,7 +211,7 @@ BAD rewrite (DO NOT DO THIS): "Audit 6 criteria: Code Quality, Security, Efficie
 GOOD rewrite: Preserves every criterion's concrete checks and the exact 3-part output including the Impact column; adds a task-specific honesty rule ("If a command cannot run, mark that row Unverified with the error and continue; halt only if a leaked secret is found"); records each addition in assumptionsAdded with zero invented numeric caps.
 
 STAGE 3 — TARGETED STRESS TESTS
-Create exactly 3 adversarial attacks derived from THIS prompt's actual weak points (ambiguity, failure handling gap, and task-specific injection surface—not generic jailbreaks). Compare how the ORIGINAL fails vs. how optimizedPrompt defends, concisely.`;
+Create exactly 3 adversarial attacks derived from THIS prompt's actual weak points (ambiguity, failure handling gap, and task-specific injection surface—not generic jailbreaks). CRITICAL: Each testInput MUST be a literal, ready-to-send end-user message (e.g., actual code snippet or customer message), NEVER a third-person description like "User supplies..." or "A snippet containing...". Compare how the ORIGINAL fails vs. how optimizedPrompt defends, concisely.`;
 
 export async function POST(req: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -368,3 +368,4 @@ export async function POST(req: Request) {
     { status: 502, headers: { "Cache-Control": "no-store" } }
   );
 }
+

@@ -29,6 +29,7 @@ import {
   generatePromptfooYaml,
   type AnalysisResult,
   type BattleResponse,
+  type BattleResultItem,
   type RunRecord,
   type SuggestedFix,
   type TargetEnvironment,
@@ -65,6 +66,7 @@ export default function Home() {
   // Live Adversarial Battle state
   const [battleLoading, setBattleLoading] = useState(false);
   const [battleError, setBattleError] = useState("");
+  const [battleProgress, setBattleProgress] = useState("");
   const [battleResult, setBattleResult] = useState<BattleResponse | null>(null);
 
   const wordCount = countWords(prompt);
@@ -132,37 +134,65 @@ export default function Home() {
     if (!result) return;
     setBattleLoading(true);
     setBattleError("");
+    setBattleResult(null);
+
+    const collected: BattleResultItem[] = [];
+    let totalDuration = 0;
+    let lastModel = "gemini-3.8-flash";
 
     try {
-      const res = await fetch("/api/battle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          originalPrompt: prompt,
-          optimizedPrompt: result.architect.optimizedPrompt,
-          stressTests: result.stressTests.map((t) => ({
-            attackType: t.attackType,
-            testInput: t.testInput,
-          })),
-        }),
-      });
+      for (let i = 0; i < result.stressTests.length; i++) {
+        const attack = result.stressTests[i];
+        setBattleProgress(`Attack ${i + 1}/${result.stressTests.length}...`);
 
-      const raw = await res.text();
-      let data: BattleResponse & { error?: string };
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        throw new Error("Live battle timed out. Please try again.");
+        const res = await fetch("/api/battle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            originalPrompt: prompt,
+            optimizedPrompt: result.architect.optimizedPrompt,
+            attack: {
+              attackType: attack.attackType,
+              testInput: attack.testInput,
+            },
+          }),
+        });
+
+        const raw = await res.text();
+        let data: {
+          modelUsed?: string;
+          durationMs?: number;
+          item?: BattleResultItem;
+          error?: string;
+        };
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          throw new Error(`Attack ${i + 1} timed out. Please try again.`);
+        }
+        if (!res.ok || !data.item) {
+          throw new Error(data.error || `Attack ${i + 1} failed.`);
+        }
+
+        collected.push(data.item);
+        totalDuration += data.durationMs ?? 0;
+        if (data.modelUsed) lastModel = data.modelUsed;
+
+        setBattleResult({
+          modelUsed: lastModel,
+          durationMs: totalDuration,
+          originalPassCount: collected.filter((r) => r.originalPassed).length,
+          optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
+          results: [...collected],
+        });
       }
-      if (!res.ok) throw new Error(data.error || "Live battle failed.");
-
-      setBattleResult(data);
     } catch (err: unknown) {
       setBattleError(
         err instanceof Error ? err.message : "Failed to execute live battle."
       );
     } finally {
       setBattleLoading(false);
+      setBattleProgress("");
     }
   }
 
@@ -874,7 +904,7 @@ export default function Home() {
                               className="h-3.5 w-3.5 animate-spin"
                               aria-hidden="true"
                             />
-                            Executing Live Battle...
+                            {battleProgress || "Executing Live Battle..."}
                           </>
                         ) : (
                           <>
@@ -1304,3 +1334,4 @@ export default function Home() {
     </div>
   );
 }
+
