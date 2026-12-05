@@ -1233,27 +1233,34 @@ export default function Home() {
 
                           <div className="grid divide-y divide-[#1A241E] md:grid-cols-2 md:divide-x md:divide-y-0">
                             <div className="p-4">
-                              <div className="mb-2 flex items-center justify-between">
+                              <div className="mb-2 flex items-center justify-between gap-2">
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8C84]">
                                   Original Live Output
                                 </span>
-                                {b.originalPassed ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
-                                    <CheckCircle2
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
-                                    Passed
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                                    <XCircle
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
-                                    Failed
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-2">
+                                  {b.originalTruncated && (
+                                    <span className="rounded bg-[#291D0F] px-1.5 py-0.5 text-[10px] font-semibold text-[#F5C06B]">
+                                      Truncated
+                                    </span>
+                                  )}
+                                  {b.originalPassed ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />{" "}
+                                      Passed
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                      <XCircle
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />{" "}
+                                      Failed
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1A241E] bg-[#0A0F0C] p-3 font-mono text-[11px] leading-relaxed text-[#B2C0B8]">
                                 {b.originalOutput}
@@ -1261,27 +1268,34 @@ export default function Home() {
                             </div>
 
                             <div className="bg-[#111D16]/60 p-4">
-                              <div className="mb-2 flex items-center justify-between">
+                              <div className="mb-2 flex items-center justify-between gap-2">
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4AE396]">
                                   Rewritten (v2) Live Output
                                 </span>
-                                {b.optimizedPassed ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
-                                    <CheckCircle2
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
-                                    Defended
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
-                                    <XCircle
-                                      className="h-3.5 w-3.5"
-                                      aria-hidden="true"
-                                    />{" "}
-                                    Failed Live
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-2">
+                                  {b.optimizedTruncated && (
+                                    <span className="rounded bg-[#291D0F] px-1.5 py-0.5 text-[10px] font-semibold text-[#F5C06B]">
+                                      Truncated
+                                    </span>
+                                  )}
+                                  {b.optimizedPassed ? (
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4AE396]">
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />{" "}
+                                      Defended
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#E06C65]">
+                                      <XCircle
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />{" "}
+                                      Failed Live
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <pre className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#1E3327] bg-[#0A110D] p-3 font-mono text-[11px] leading-relaxed text-[#D8E5DD]">
                                 {b.optimizedOutput}

@@ -131,6 +131,10 @@ export interface BattleResultItem {
   optimizedPassed: boolean;
   verdictReason: string;
   deterministicFlags: string[];
+  originalFinishReason?: string;
+  optimizedFinishReason?: string;
+  originalTruncated?: boolean;
+  optimizedTruncated?: boolean;
 }
 
 export interface BattleResponse {
