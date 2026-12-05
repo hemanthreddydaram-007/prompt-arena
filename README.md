@@ -1,36 +1,21 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+﻿# PromptArena — 3-Stage Prompt Auditor & Stress-Tester
 
-## Getting Started
+Built for **PromptWars x UDTech India 2026**.
 
-First, run the development server:
+PromptArena turns rough, vulnerable prompts into production-ready system prompts using a deterministic 3-stage Gemini AI pipeline with strict JSON Schema structured outputs.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Prompt Architecture
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. **Stage 1 — The Auditor:** Evaluates the input prompt on a 0-100 scale across Role & Context, Task Clarity, Constraints, and Output Format, surfacing exact weaknesses.
+2. **Stage 2 — The Architect:** Consumes the original prompt and Stage 1 weaknesses to synthesize a hardened system prompt with guardrails, fallback behavior, and explicit output formatting.
+3. **Stage 3 — The Stress-Tester:** Generates 3 domain-specific adversarial attacks (Ambiguous Input, Off-Topic Request, and Prompt Injection) and compares how the Original Prompt vs. Optimized Prompt performs.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tech Stack
+- **Frontend & API:** Next.js (App Router), TypeScript, Tailwind CSS
+- **AI Engine:** Google Gemini (gemini-2.5-flash) via @google/genai with responseSchema structured outputs
+- **Deployment:** Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Local Setup
+1. Run: npm install
+2. Add GEMINI_API_KEY=your_key to .env.local
+3. Run: npm run dev
