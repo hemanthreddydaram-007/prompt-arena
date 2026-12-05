@@ -39,6 +39,7 @@ export default function Home() {
           title={ws.title}
           onTitleChange={ws.setTitle}
           wordCount={ws.wordCount}
+          charCount={ws.prompt.length}
           estTokens={ws.estTokens}
           liveLintScore={ws.liveLint.score}
           hasResult={Boolean(ws.analysis.result)}

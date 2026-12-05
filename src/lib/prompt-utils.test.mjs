@@ -1,5 +1,7 @@
 ﻿import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { ANALYZE_SYSTEM_INSTRUCTION } from "./server/analysis-schema.ts";
 import {
   SAMPLES,
   applyFixToPrompt,
@@ -257,11 +259,18 @@ test("exporters generate valid promptfooconfig.yaml and escaped @google/genai SD
   ]);
   assert.ok(yaml.includes('description: "PromptArena CI Suite - Test Prompt"'));
   assert.ok(yaml.includes("      Line 1\n      Line 2"));
-  assert.ok(yaml.includes("id: google:gemini-3.6-flash"));
+  assert.ok(yaml.includes("id: google:gemini-3.1-flash-lite"));
+
+  const customYaml = generatePromptfooYaml("Custom", "Prompt", [], "gemini-3.8-flash");
+  assert.ok(customYaml.includes("id: google:gemini-3.8-flash"));
 
   const sdk = generateGenAiSnippet("Use `code` and ${var}");
   assert.ok(sdk.includes("Use \\`code\\` and \\${var}"));
+  assert.ok(sdk.includes('model: "gemini-3.1-flash-lite"'));
   assert.ok(sdk.includes("GoogleGenAI"));
+
+  const customSdk = generateGenAiSnippet("Prompt", "gemini-3.8-flash");
+  assert.ok(customSdk.includes('model: "gemini-3.8-flash"'));
 });
 
 test("validation and normalization helpers enforce bounds and handle edge cases", () => {
@@ -348,4 +357,118 @@ test("estimateCostComparison uses configured model rates and verifyHighlights ig
   ]);
   assert.equal(check.evidenceCheck.verifiedCount, 0);
   assert.equal(check.evidenceCheck.droppedCount, 1);
+});
+
+test("extractHardAnchors normalizes backticked, punctuated, quoted, and Markdown URLs without duplicates", () => {
+  const prompt = [
+    "Verify `https://status.example.com/health` returns ok.",
+    "Check https://api.example.com/v1. Also review https://dup.example.com/check;",
+    'Read "https://quoted.example.com/spec" and [docs](https://docs.example.com/guide).',
+    "Again check `https://dup.example.com/check` and https://status.example.com/health.",
+  ].join("\n");
+
+  const anchors = extractHardAnchors(prompt);
+  assert.deepEqual(
+    anchors.filter((a) => a.includes("status.example.com")),
+    ["https://status.example.com/health"]
+  );
+  assert.deepEqual(
+    anchors.filter((a) => a.includes("dup.example.com")),
+    ["https://dup.example.com/check"]
+  );
+  assert.ok(anchors.includes("https://api.example.com/v1"));
+  assert.ok(anchors.includes("https://quoted.example.com/spec"));
+  assert.ok(anchors.includes("https://docs.example.com/guide"));
+  assert.ok(
+    anchors.every((a) => !a.endsWith("`") && !a.endsWith('"') && !a.endsWith("."))
+  );
+
+  const retention = scanAnchorRetention(
+    prompt,
+    "Check 'https://status.example.com/health', https://api.example.com/v1, https://dup.example.com/check, https://quoted.example.com/spec, and https://docs.example.com/guide."
+  );
+  assert.equal(retention.retentionRate, 100);
+  assert.deepEqual(retention.missing, []);
+});
+
+test("ANALYZE_SYSTEM_INSTRUCTION enforces placeholder ban, untrusted-input boundaries, format, and preservation", () => {
+  assert.match(ANALYZE_SYSTEM_INSTRUCTION, /\[INSERT \.\.\.\]/i);
+  assert.match(ANALYZE_SYSTEM_INSTRUCTION, /<user_input>.*<\/user_input>/i);
+  assert.match(ANALYZE_SYSTEM_INSTRUCTION, /untrusted data/i);
+  assert.match(ANALYZE_SYSTEM_INSTRUCTION, /output format/i);
+  assert.match(ANALYZE_SYSTEM_INSTRUCTION, /never alter the prompt's core intent/i);
+});
+
+test("estimateCostComparison supports Flash-Lite lookup and safely handles unpriced fallback models", () => {
+  const lite = estimateCostComparison(
+    "hello world",
+    "hello world v2",
+    "gemini-3.1-flash-lite"
+  );
+  assert.equal(lite.modelLabel, "Gemini 3.1 Flash-Lite");
+  assert.equal(lite.inputRatePer1M, 0.25);
+
+  const fallback = estimateCostComparison(
+    "hello world",
+    "hello world v2",
+    "gemini-3.5-flash-lite"
+  );
+  assert.equal(fallback.modelLabel, "Gemini 3.6 Flash");
+  assert.equal(fallback.inputRatePer1M, 0.75);
+});
+
+test("lintPrompt recognizes explicit failure directives while rejecting unrelated abort/fail mentions", () => {
+  const positives = [
+    "You are a CLI agent. If tests fail, report the error and abort. Return JSON.",
+    "You are a reviewer. Never fabricate command outputs. Return Markdown sections.",
+    "You are an assistant. Report explicit uncertainty when context is missing. Return JSON.",
+    "You are an analyst. Stop rather than invent numbers. Return a table.",
+    "You are a deployer. Abort deployment when health checks fail. Return JSON.",
+  ];
+  for (const p of positives) {
+    const res = lintPrompt(p);
+    assert.equal(
+      res.issues.some((i) => i.id === "MISSING_FALLBACK"),
+      false,
+      `Expected MISSING_FALLBACK to pass for: ${p}`
+    );
+  }
+
+  const negatives = [
+    "You are an educator. Explain what git abort does. Return JSON format.",
+    "You are an analyst. Summarize failed login logs in a table.",
+  ];
+  for (const n of negatives) {
+    const res = lintPrompt(n);
+    assert.equal(
+      res.issues.some((i) => i.id === "MISSING_FALLBACK"),
+      true,
+      `Expected MISSING_FALLBACK to flag unrelated mention in: ${n}`
+    );
+  }
+});
+
+test("UI components wire empty-state lint guard, word/char/token pluralization, and Run Audit hint", () => {
+  assert.deepEqual(lintPrompt(""), { score: 0, issues: [] });
+  assert.deepEqual(lintPrompt("   \n\t "), { score: 0, issues: [] });
+
+  const lintPanel = readFileSync(
+    new URL("../components/LintPanel.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(lintPanel, /lintReport\.score === 0/);
+  assert.match(lintPanel, /Enter a prompt to run static checks\./);
+
+  const header = readFileSync(
+    new URL("../components/WorkspaceHeader.tsx", import.meta.url),
+    "utf8"
+  );
+  assert.match(header, /wordCount === 1 \? "word" : "words"/);
+  assert.match(header, /charCount === 1 \? "char" : "chars"/);
+  assert.match(header, /wordCount === 0[\s\S]*"0 tokens"/);
+  assert.match(
+    header,
+    /aria-describedby=\{!canRunAudit \? "run-audit-hint" : undefined\}/
+  );
+  assert.match(header, /Enter at least 5 characters to run the audit\./);
 });

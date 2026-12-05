@@ -96,6 +96,7 @@ interface WorkspaceHeaderProps extends StageTabListProps {
   title: string;
   onTitleChange: (title: string) => void;
   wordCount: number;
+  charCount: number;
   estTokens: number;
   liveLintScore: number;
   hasResult: boolean;
@@ -116,6 +117,7 @@ export function WorkspaceHeader({
   title,
   onTitleChange,
   wordCount,
+  charCount,
   estTokens,
   liveLintScore,
   hasResult,
@@ -132,6 +134,13 @@ export function WorkspaceHeader({
   errorFlagCount,
   battleResult,
 }: WorkspaceHeaderProps) {
+  const wordLabel = wordCount === 1 ? "word" : "words";
+  const charLabel = charCount === 1 ? "char" : "chars";
+  const tokenText =
+    wordCount === 0
+      ? "0 tokens"
+      : `~${estTokens} ${estTokens === 1 ? "token" : "tokens"}`;
+
   return (
     <>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-6 py-4">
@@ -143,12 +152,17 @@ export function WorkspaceHeader({
             className={`rounded bg-transparent px-1 text-sm font-bold text-white ${FOCUS_RING}`}
           />
           <p className="mt-0.5 text-xs text-muted">
-            {wordCount} words · ~{estTokens} tokens · Static Lint{" "}
+            {wordCount} {wordLabel} · {charCount} {charLabel} · {tokenText} · Static Lint{" "}
             <span className={`font-semibold ${scoreColor(liveLintScore)}`}>
               {liveLintScore}/100
             </span>
             {hasResult ? ` · ${issueCount} LLM fixes` : ""}
           </p>
+          {!canRunAudit && (
+            <p id="run-audit-hint" className="mt-1 text-[11px] text-muted">
+              Enter at least 5 characters to run the audit.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -176,6 +190,7 @@ export function WorkspaceHeader({
           <button
             type="button"
             disabled={loading || !canRunAudit}
+            aria-describedby={!canRunAudit ? "run-audit-hint" : undefined}
             onClick={onRunAudit}
             className={`inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-bold text-accent-ink transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
           >

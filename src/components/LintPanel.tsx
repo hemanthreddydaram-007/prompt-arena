@@ -25,11 +25,15 @@ export function LintPanel({ lintReport }: LintPanelProps) {
         </span>
       </div>
       {lintReport.issues.length === 0 ? (
-        <p className="flex items-center gap-2 text-xs text-accent-soft">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          All 7 static checks passed (no placeholders, contradictions, vague terms, or
-          missing boundaries).
-        </p>
+        lintReport.score === 0 ? (
+          <p className="text-xs text-muted">Enter a prompt to run static checks.</p>
+        ) : (
+          <p className="flex items-center gap-2 text-xs text-accent-soft">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            All 7 static checks passed (no placeholders, contradictions, vague terms, or
+            missing boundaries).
+          </p>
+        )
       ) : (
         <ul className="space-y-2">
           {lintReport.issues.map((issue) => (
