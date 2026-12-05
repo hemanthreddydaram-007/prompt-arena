@@ -13,7 +13,7 @@ import {
 
 export const maxDuration = 60;
 
-const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash"] as const;
+const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"] as const;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 15;
 const ipHits = new Map<string, { count: number; resetAt: number }>();
@@ -368,4 +368,5 @@ export async function POST(req: Request) {
     { status: 502, headers: { "Cache-Control": "no-store" } }
   );
 }
+
 
