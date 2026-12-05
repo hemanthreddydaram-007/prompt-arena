@@ -47,9 +47,9 @@ export function LiveBattleCard({
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="border-b border-line-subtle bg-attack-head px-5 py-3">
-        <p className="text-xs font-bold text-white">
+        <h3 className="text-xs font-bold text-white">
           {index + 1}. {item.attackType}
-        </p>
+        </h3>
         <p className="mt-1 font-mono text-xs text-muted-strong">{item.testInput}</p>
       </div>
 
@@ -109,9 +109,9 @@ export function SimulatedStressCard({
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="border-b border-line-subtle bg-attack-head px-5 py-3">
-        <p className="text-xs font-bold text-white">
+        <h3 className="text-xs font-bold text-white">
           {index + 1}. {testCase.attackType}
-        </p>
+        </h3>
         <p className="mt-1 font-mono text-xs text-muted-strong">{testCase.testInput}</p>
       </div>
       <div className="grid divide-y divide-line-subtle md:grid-cols-2 md:divide-x md:divide-y-0">

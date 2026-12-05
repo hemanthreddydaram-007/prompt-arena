@@ -156,16 +156,22 @@ export function InspectorPanel({
   onApplyFix,
   onApplyAllAndRescore,
 }: InspectorPanelProps) {
+  const auditLiveStatus = loading
+    ? "Running preservation audit..."
+    : result
+      ? `Audit complete. Score ${result.audit.overallScore} out of 100, ${result.audit.statusLabel}.`
+      : "";
+
   return (
     <aside
       aria-label="Audit score and suggested fixes"
       className="flex w-full shrink-0 flex-col bg-canvas p-5 lg:w-[340px] lg:overflow-hidden"
     >
+      <p role="status" aria-live="polite" className="sr-only">
+        {auditLiveStatus}
+      </p>
       {loading ? (
-        <div
-          aria-live="polite"
-          className="flex flex-1 flex-col items-center justify-center text-center"
-        >
+        <div className="flex flex-1 flex-col items-center justify-center text-center">
           <Loader2 className="h-6 w-6 animate-spin text-accent" aria-hidden="true" />
           <p className="mt-3 text-xs font-semibold text-white">
             Running preservation audit...
@@ -180,9 +186,9 @@ export function InspectorPanel({
             <span className={scoreColor(liveLintScore)}>{liveLintScore}</span>
             <span className="text-sm font-normal text-muted-strong">/100</span>
           </p>
-          <p className="mt-1 text-xs font-semibold text-white">
+          <h2 className="mt-1 text-xs font-semibold text-white">
             Static Lint Score (Pre-Audit)
-          </p>
+          </h2>
           <p className="mt-2 text-xs text-muted">
             Click <span className="text-accent">Run Audit</span> to combine static checks
             with the 6-metric LLM rubric and Live Adversarial Arena.

@@ -12,12 +12,24 @@ interface LintPanelProps {
  * Displays the instant client-side deterministic static linter score and issues.
  */
 export function LintPanel({ lintReport }: LintPanelProps) {
+  const liveStatusMessage =
+    lintReport.issues.length === 0
+      ? lintReport.score === 0
+        ? "Enter a prompt to run static checks."
+        : "All 7 static checks passed."
+      : `${lintReport.issues.length} static lint ${
+          lintReport.issues.length === 1 ? "issue" : "issues"
+        } detected.`;
+
   return (
     <div className="rounded-xl border border-line bg-surface p-5">
+      <p role="status" aria-live="polite" className="sr-only">
+        {liveStatusMessage}
+      </p>
       <div className="mb-3 flex items-center justify-between">
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted">
+        <h2 className="text-[10px] font-semibold uppercase tracking-widest text-muted">
           Deterministic Static Linter (Instant · Zero LLM)
-        </p>
+        </h2>
         <span
           className={`text-xs font-bold tabular-nums ${scoreColor(lintReport.score)}`}
         >

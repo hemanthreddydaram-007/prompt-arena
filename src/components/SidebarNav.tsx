@@ -38,7 +38,7 @@ export function SidebarNav({
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-accent-ink-alt">
           <Layers className="h-4 w-4" aria-hidden="true" />
         </div>
-        <span className="text-sm font-bold tracking-tight text-white">PromptArena</span>
+        <h1 className="text-sm font-bold tracking-tight text-white">PromptArena</h1>
       </div>
 
       <button
@@ -51,9 +51,9 @@ export function SidebarNav({
       </button>
 
       <div className="mb-6">
-        <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
+        <h2 className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
           Samples
-        </p>
+        </h2>
         <div className="space-y-1">
           {SAMPLES.map((s) => (
             <button
@@ -73,11 +73,11 @@ export function SidebarNav({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-0.5">
         <div className="mb-2 flex items-center justify-between px-2">
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
+          <h2 className="text-[10px] font-semibold uppercase tracking-widest text-muted-strong">
             Recent Runs
-          </p>
+          </h2>
           {recentRuns.length > 0 && (
             <button
               type="button"

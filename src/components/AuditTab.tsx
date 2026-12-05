@@ -102,9 +102,9 @@ export function AuditTab({
 
       {result && result.audit.missingElements.length > 0 && (
         <div className="rounded-xl border border-line bg-surface p-5">
-          <p className="mb-3.5 text-[10px] font-semibold uppercase tracking-widest text-muted">
+          <h2 className="mb-3.5 text-[10px] font-semibold uppercase tracking-widest text-muted">
             Missing Entirely
-          </p>
+          </h2>
           <div className="flex flex-wrap gap-2.5">
             {result.audit.missingElements.map((item, idx) => (
               <span

@@ -11,8 +11,20 @@ import { CompareModal } from "@/components/CompareModal";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { RewriteTab } from "@/components/RewriteTab";
 import { SidebarNav } from "@/components/SidebarNav";
+import { FOCUS_RING } from "@/components/ui-styles";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { usePromptWorkspace } from "@/hooks/useWorkspaceActions";
+
+function SkipToContentLink() {
+  return (
+    <a
+      href="#main-content"
+      className={`sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-xs focus:font-bold focus:text-accent-ink ${FOCUS_RING}`}
+    >
+      Skip to main content
+    </a>
+  );
+}
 
 /**
  * Three-column PromptArena studio page.
@@ -23,6 +35,7 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink antialiased lg:h-screen lg:flex-row lg:overflow-hidden">
+      <SkipToContentLink />
       <SidebarNav
         title={ws.title}
         loading={ws.analysis.loading}
@@ -34,7 +47,11 @@ export default function Home() {
         onClearHistory={ws.storage.clearHistory}
       />
 
-      <main className="flex flex-1 flex-col border-b border-line-subtle lg:overflow-hidden lg:border-r lg:border-b-0">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex flex-1 flex-col border-b border-line-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 lg:overflow-hidden lg:border-r lg:border-b-0"
+      >
         <WorkspaceHeader
           title={ws.title}
           onTitleChange={ws.setTitle}
