@@ -536,7 +536,7 @@ export default function Home() {
     battleResult?.results.filter((r) => !r.optimizedPassed).length ?? 0;
 
   return (
-    <div className="flex min-h-screen bg-[#0B100D] text-[#EAEFED] antialiased lg:h-screen lg:overflow-hidden">
+    <div className="flex min-h-screen flex-col bg-[#0B100D] text-[#EAEFED] antialiased lg:h-screen lg:flex-row lg:overflow-hidden">
       {/* LEFT SIDEBAR */}
       <aside
         aria-label="Prompt navigation"
@@ -655,7 +655,7 @@ export default function Home() {
       </aside>
 
       {/* CENTER WORKSPACE */}
-      <main className="flex flex-1 flex-col overflow-hidden border-r border-[#1A241E]">
+      <main className="flex flex-1 flex-col border-b border-[#1A241E] lg:overflow-hidden lg:border-b-0 lg:border-r">
         {/* Top Action Bar */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1A241E] px-6 py-4">
           <div>
