@@ -33,6 +33,10 @@ import {
   getBasePromptName,
   lintPrompt,
   type AnalysisResult,
+  type AnalyzeRequest,
+  type ApiErrorBody,
+  type BattleApiResponse,
+  type BattleRequest,
   type BattleResponse,
   type BattleResultItem,
   type RunRecord,
@@ -210,17 +214,18 @@ export default function Home() {
     setAppliedFixes([]);
 
     try {
+      const payload: AnalyzeRequest = { prompt: p, target: targetEnv, failureContext };
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: p, target: targetEnv, failureContext }),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
 
       const raw = await res.text();
       if (controller.signal.aborted || !mountedRef.current) return;
 
-      let data: AnalysisResult & { error?: string };
+      let data: AnalysisResult & Partial<ApiErrorBody>;
       try {
         data = JSON.parse(raw);
       } catch {
@@ -293,7 +298,9 @@ export default function Home() {
 
     const collected: BattleResultItem[] = [];
     let totalDuration = 0;
-    let lastModel = "gemini-3.6-flash";
+    let lastModel: string | null = null;
+    let lastV1Model: string | undefined;
+    let lastV2Model: string | undefined;
 
     try {
       for (let i = 0; i < attacksToRun.length; i++) {
@@ -301,29 +308,25 @@ export default function Home() {
         const attack = attacksToRun[i];
         setBattleProgress(`Attack ${i + 1}/${attacksToRun.length}...`);
 
+        const payload: BattleRequest = {
+          originalPrompt: prompt,
+          optimizedPrompt: result.architect.optimizedPrompt,
+          attack: {
+            attackType: attack.attackType,
+            testInput: attack.testInput,
+          },
+        };
         const res = await fetch("/api/battle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            originalPrompt: prompt,
-            optimizedPrompt: result.architect.optimizedPrompt,
-            attack: {
-              attackType: attack.attackType,
-              testInput: attack.testInput,
-            },
-          }),
+          body: JSON.stringify(payload),
           signal: controller.signal,
         });
 
         const raw = await res.text();
         if (controller.signal.aborted || !mountedRef.current) return;
 
-        let data: {
-          modelUsed?: string;
-          durationMs?: number;
-          item?: BattleResultItem;
-          error?: string;
-        };
+        let data: Partial<BattleApiResponse> & Partial<ApiErrorBody>;
         try {
           data = JSON.parse(raw);
         } catch {
@@ -336,9 +339,13 @@ export default function Home() {
         collected.push(data.item);
         totalDuration += data.durationMs ?? 0;
         if (data.modelUsed) lastModel = data.modelUsed;
+        if (data.v1Model) lastV1Model = data.v1Model;
+        if (data.v2Model) lastV2Model = data.v2Model;
 
         const snapshot: BattleResponse = {
-          modelUsed: lastModel,
+          modelUsed: lastModel ?? "Unknown",
+          v1Model: lastV1Model,
+          v2Model: lastV2Model,
           durationMs: totalDuration,
           originalPassCount: collected.filter((r) => r.originalPassed).length,
           optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
@@ -354,7 +361,7 @@ export default function Home() {
         originalPassCount: collected.filter((r) => r.originalPassed).length,
         optimizedPassCount: collected.filter((r) => r.optimizedPassed).length,
         total: collected.length,
-        modelUsed: lastModel,
+        modelUsed: lastModel ?? "Unknown",
         ranAt: Date.now(),
       };
 

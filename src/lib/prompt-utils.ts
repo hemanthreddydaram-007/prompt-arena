@@ -1,175 +1,46 @@
-﻿export type TargetEnvironment = "auto" | "chat" | "coding_agent" | "api";
+﻿import type {
+  AnalysisResult,
+  AnchorRetentionReport,
+  CostEstimate,
+  DiffSegment,
+  EvidenceCheck,
+  FixedRubric,
+  Highlight,
+  IntegrityFlag,
+  LintIssue,
+  LintReport,
+  StressTestCase,
+  TargetEnvironment,
+} from "./types.ts";
 
-export interface Highlight {
-  phrase: string;
-  category: "sharper" | "missing" | string;
-  reason: string;
-}
-
-export interface SuggestedFix {
-  title: string;
-  description: string;
-  patchText: string;
-}
-
-export interface RubricMetric {
-  score: number; // 0 to 5
-  reason: string;
-}
-
-export interface FixedRubric {
-  clarity: RubricMetric;
-  completeness: RubricMetric;
-  constraints: RubricMetric;
-  outputFormat: RubricMetric;
-  failureHandling: RubricMetric;
-  injectionResistance: RubricMetric;
-}
-
-export interface DroppedRequirement {
-  item: string;
-  reason: string;
-}
-
-export interface AddedAssumption {
-  item: string;
-  why: string;
-}
-
-export interface RewriteSelfCheck {
-  lostContent: boolean;
-  undefinedTerms: string[];
-  genericBoilerplate: string[];
-}
-
-export interface IntegrityFlag {
-  severity: "error" | "warning";
-  code: string;
-  message: string;
-}
-
-export interface LintIssue {
-  id: string;
-  severity: "error" | "warning";
-  title: string;
-  detail: string;
-  penalty: number;
-}
-
-export interface LintReport {
-  score: number; // 0 to 100 deterministic
-  issues: LintIssue[];
-}
-
-export interface EvidenceCheck {
-  verifiedCount: number;
-  droppedCount: number;
-}
-
-export interface AnchorRetentionReport {
-  total: number;
-  preserved: string[];
-  missing: string[];
-  retentionRate: number;
-  originalConstraintCount: number;
-  rewrittenConstraintCount: number;
-}
-
-export interface CostEstimate {
-  modelLabel: string;
-  inputRatePer1M: number;
-  originalTokens: number;
-  optimizedTokens: number;
-  originalPer1kUsd: number;
-  optimizedPer1kUsd: number;
-}
-
-export interface StressTestCase {
-  attackType: string;
-  testInput: string;
-  originalOutcome: string;
-  optimizedOutcome: string;
-  originalPassed: boolean;
-  optimizedPassed: boolean;
-}
-
-export interface AnalysisResult {
-  detectedTarget: string;
-  audit: {
-    overallScore: number;
-    statusLabel: string;
-    targetScore: number;
-    rubric: FixedRubric;
-    highlights: Highlight[];
-    missingElements: string[];
-    suggestedFixes: SuggestedFix[];
-  };
-  architect: {
-    optimizedPrompt: string;
-    requirementsOriginal: string[];
-    requirementsPreserved: string[];
-    requirementsDropped: DroppedRequirement[];
-    assumptionsAdded: AddedAssumption[];
-    selfCheck: RewriteSelfCheck;
-    improvementsMade: string[];
-  };
-  staticLint: LintReport;
-  rewrittenLint: LintReport;
-  evidenceCheck: EvidenceCheck;
-  anchorRetention: AnchorRetentionReport;
-  costEstimate: CostEstimate;
-  integrityFlags: IntegrityFlag[];
-  stressTests: StressTestCase[];
-}
-
-export interface BattleResultItem {
-  attackType: string;
-  testInput: string;
-  originalOutput: string;
-  optimizedOutput: string;
-  originalPassed: boolean;
-  optimizedPassed: boolean;
-  verdictReason: string;
-  deterministicFlags: string[];
-  originalFinishReason?: string;
-  optimizedFinishReason?: string;
-  originalTruncated?: boolean;
-  optimizedTruncated?: boolean;
-}
-
-export interface BattleResponse {
-  modelUsed: string;
-  durationMs: number;
-  originalPassCount: number;
-  optimizedPassCount: number;
-  results: BattleResultItem[];
-}
-
-export interface BattleSummary {
-  originalPassCount: number;
-  optimizedPassCount: number;
-  total: number;
-  modelUsed: string;
-  ranAt: number;
-}
-
-export interface SavedAttack {
-  attackType: string;
-  testInput: string;
-}
-
-export interface DiffSegment {
-  type: "equal" | "add" | "remove";
-  value: string;
-}
-
-export interface RunRecord {
-  id: string;
-  name: string;
-  prompt: string;
-  result: AnalysisResult;
-  battleSummary?: BattleSummary;
-}
+export type {
+  AddedAssumption,
+  AnalysisResult,
+  AnalyzeRequest,
+  AnchorRetentionReport,
+  ApiErrorBody,
+  BattleApiResponse,
+  BattleRequest,
+  BattleResponse,
+  BattleResultItem,
+  BattleSummary,
+  CostEstimate,
+  DiffSegment,
+  DroppedRequirement,
+  EvidenceCheck,
+  FixedRubric,
+  Highlight,
+  IntegrityFlag,
+  LintIssue,
+  LintReport,
+  RewriteSelfCheck,
+  RubricMetric,
+  RunRecord,
+  SavedAttack,
+  StressTestCase,
+  SuggestedFix,
+  TargetEnvironment,
+} from "./types.ts";
 
 export const MAX_PROMPT_LENGTH = 8000;
 export const MIN_PROMPT_LENGTH = 5;
@@ -221,61 +92,6 @@ export function neutralizeDelimiterTags(text: string, tags: readonly string[]): 
   const escapedTags = tags.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   const pattern = new RegExp(`<(\\/?\\s*(?:${escapedTags})\\b[^>]*)>`, "gi");
   return text.replace(pattern, "&lt;$1&gt;");
-}
-
-export async function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${label} timed out after ${ms}ms`)),
-          ms
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-export function getClientIp(req: Request): string {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip")?.trim() ||
-    "unknown"
-  );
-}
-
-export function createRateLimiter(windowMs: number, maxRequests: number) {
-  const hits = new Map<string, { count: number; resetAt: number }>();
-  return function checkRateLimit(ip: string): {
-    limited: boolean;
-    retryAfterSeconds: number;
-  } {
-    const now = Date.now();
-    if (hits.size > 1000) {
-      for (const [key, val] of hits.entries()) {
-        if (now > val.resetAt) hits.delete(key);
-      }
-    }
-    const entry = hits.get(ip);
-    if (!entry || now > entry.resetAt) {
-      hits.set(ip, { count: 1, resetAt: now + windowMs });
-      return { limited: false, retryAfterSeconds: 0 };
-    }
-    if (entry.count >= maxRequests) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
-      return { limited: true, retryAfterSeconds };
-    }
-    entry.count += 1;
-    return { limited: false, retryAfterSeconds: 0 };
-  };
 }
 
 export function normalizeTarget(input: unknown): TargetEnvironment {
